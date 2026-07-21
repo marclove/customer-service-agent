@@ -181,6 +181,66 @@ def test_ui_durable_redraft_then_approve(ddeps):
     assert closed.status == "closed" and closed.outbound_ref
 
 
+def _metrics(ddeps):
+    import json
+    from pathlib import Path
+
+    p = Path(ddeps.cfg.metrics_path)
+    if not p.exists():
+        return []
+    return [json.loads(line) for line in p.read_text().splitlines() if line.strip()]
+
+
+def test_durable_path_emits_queued_and_decided_metrics(ddeps, tmp_path):
+    """I2: the durable path emits the same lifecycle metrics as the orchestrator
+    path — a `queued` event on the draft, a `decided` event on the decision."""
+    ddeps.cfg.metrics_path = str(tmp_path / "metrics.jsonl")
+    key = send_email_fixture("fixtures/emails/wismo_shipped.eml", ddeps.cfg)
+    llm = ScriptedLlmSource(script=[
+        [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
+        [text_part("Your table is near Denver [1]." + PAD * 3)],
+    ])
+    set_activity_deps(ddeps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
+    case = handle_inbound_notification(_detail(ddeps, key), ddeps)
+
+    events = {e["event"]: e for e in _metrics(ddeps) if e["case_id"] == case.case_id}
+    assert "queued" in events and events["queued"]["outcome"] == "draft"
+
+    client = TestClient(create_app(ddeps))
+    item = ddeps.reviews.get(case.case_id)
+    _post_decision(client, case.case_id, item.callback_token, "approve")
+    events = {e["event"]: e for e in _metrics(ddeps) if e["case_id"] == case.case_id}
+    assert events["decided"]["decision"] == "approve"
+
+
+def test_durable_escalate_emits_queued_metric(ddeps, tmp_path):
+    ddeps.cfg.metrics_path = str(tmp_path / "metrics.jsonl")
+    key = send_email_fixture("fixtures/emails/injection_ignore.eml", ddeps.cfg)
+    set_activity_deps(
+        ddeps, llm_source=ScriptedLlmSource(script=[]), judge_fn=fake_judge,
+        triage_fn=lambda s, b: TriageAnnotation(category="injection", confidence=0.95),
+    )
+    case = handle_inbound_notification(_detail(ddeps, key), ddeps)
+    events = {e["event"]: e for e in _metrics(ddeps) if e["case_id"] == case.case_id}
+    assert events["queued"]["outcome"] == "escalate"
+
+
+def test_durable_path_sets_trace_context(ddeps):
+    """I2: start_case establishes the case's trace root, so trace_context (the
+    W3C traceparent) is recorded on the Case for the durable path."""
+    from csagent.observability import tracing
+
+    tracing.configure(service_name="cs-agent-test")
+    key = send_email_fixture("fixtures/emails/wismo_shipped.eml", ddeps.cfg)
+    llm = ScriptedLlmSource(script=[
+        [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
+        [text_part("Your table is near Denver [1]." + PAD * 3)],
+    ])
+    set_activity_deps(ddeps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
+    case = handle_inbound_notification(_detail(ddeps, key), ddeps)
+    assert "traceparent" in ddeps.cases.get(case.case_id).trace_context
+
+
 def test_ui_double_submit_is_idempotent(ddeps):
     """A double-submit / browser refresh on an already-decided durable case must
     be a graceful no-op (redirect), not a 500 from resolving a spent callback."""

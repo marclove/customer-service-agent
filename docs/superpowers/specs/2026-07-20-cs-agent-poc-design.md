@@ -460,8 +460,7 @@ statuses, phrasings, and multi-question emails).
 
 The final whole-branch review identified three seams (I1–I3) where the durable
 workflow did not fully compose with the review UI, redraft loop, and
-observability. I1 and I3 are now resolved; I2 is partially addressed with a
-scoped follow-up.
+observability. All three are now resolved.
 
 **I1 — UI resolves the durable wait (RESOLVED).** The review UI now drives the
 durable execution as its headline path, modelled on production. Ingest runs in
@@ -493,13 +492,19 @@ F8×F10 composition is exercised: `tests/test_durable_ui.py`'s
 `test_ui_durable_redraft_then_approve` rejects via the UI (durable redraft →
 suspends on the next wait), then approves via the UI → sent + closed.
 
-**I2 — Durable-path observability (PARTIAL, follow-up).** `decide_activity`
-calls `process_decision`, so the `decision`/`send`/`redraft` stage spans and the
-`decided` metric fire on the durable path, and `run_agent_turn` still passes
-`hooks=turn_hooks()` so LLM/tool spans emit. But the queued-side helpers
-(the `case`/`ingest`/`agent_turn`/`queue` stage spans, `trace_context` capture,
-and the `queued` metric) live in `process_inbound`, which the durable path
-bypasses — so a durable case's trace lacks its ingest→queue root and the
-`queued` metric row. Follow-up: emit those spans/metrics from the ingestion
-point + durable activities (or route them through a shared helper) so the
-single-trace-per-case deliverable holds on the durable path too.
+**I2 — Durable-path observability (RESOLVED).** The durable path now emits the
+same single-trace-per-case and lifecycle metrics as the orchestrator path.
+`start_case` establishes the case's trace root and records `trace_context` (the
+W3C traceparent) on the Case; the durable activities
+(`agent_turn`/`queue`/`escalate`) run inside `_traced_step`, which attaches that
+context and opens the child stage span — so `run_agent_turn`'s
+`hooks=turn_hooks()` LLM/tool/check spans nest under `agent_turn`, and
+`decide_activity`→`process_decision` resumes the same trace via
+`context_from(case.trace_context)` for the `decision`/`send`/`redraft` spans. The
+`queued` metric is emitted from `queue_activity` (draft) / `mark_manual_activity`
+(escalate) — inside the durable step, so the SDK's exactly-once replay guarantee
+covers the metric too — and the `decided` metric from `process_decision`. All
+tracing is a no-op when unconfigured. Proven in `tests/test_durable_ui.py`
+(`test_durable_path_emits_queued_and_decided_metrics`,
+`test_durable_escalate_emits_queued_metric`, `test_durable_path_sets_trace_context`);
+full trace-tree nesting is viewable in Jaeger as with the orchestrator path.

@@ -31,6 +31,9 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from contextlib import contextmanager
+
+from opentelemetry import context as otel_context
 
 from aws_durable_execution_sdk_python import (
     DurableContext,
@@ -58,6 +61,8 @@ from aws_durable_execution_sdk_python_testing.stores.filesystem import (
 
 from csagent.deps import Deps
 from csagent.models import AgentResult, Case
+from csagent.observability.metrics import record_case_metrics
+from csagent.observability.tracing import context_from, inject_context, stage_span
 from csagent.workflow.orchestrator import (
     MAX_TURNS,
     process_decision,
@@ -65,6 +70,23 @@ from csagent.workflow.orchestrator import (
     step_ingest,
     step_queue,
 )
+
+
+@contextmanager
+def _traced_step(deps: Deps, case_id: str, span_name: str):
+    """Run a durable step under the case's propagated trace context and a child
+    stage span, so the durable path produces one trace per case (I2) that links
+    ingest -> agent_turn -> queue -> decision across the step/thread boundaries.
+    All no-ops when tracing is unconfigured (stage_span yields None, context is
+    the current one)."""
+    case = deps.cases.get(case_id)
+    tc = case.trace_context if case is not None else {}
+    token = otel_context.attach(context_from(tc))
+    try:
+        with stage_span(span_name, case_id):
+            yield
+    finally:
+        otel_context.detach(token)
 
 # --------------------------------------------------------------------------- #
 # Activity dependency registry
@@ -107,27 +129,41 @@ CALLBACK_NAME = "await_reviewer_decision"
 def agent_turn_activity(step_ctx: StepContext, case_id: str) -> dict:
     """PRD §4 step 2: run one agent turn. Returns AgentResult as a JSON dict."""
     deps = _deps()
-    case = deps.cases.get(case_id)
-    result = asyncio.run(step_agent_turn(case, deps, **_AGENT_KWARGS))
-    return result.model_dump(mode="json")
+    with _traced_step(deps, case_id, "agent_turn"):
+        case = deps.cases.get(case_id)
+        result = asyncio.run(step_agent_turn(case, deps, **_AGENT_KWARGS))
+        return result.model_dump(mode="json")
 
 
 @durable_step
-def mark_manual_activity(step_ctx: StepContext, case_id: str) -> str:
-    """PRD §4 step 2b (F5): escalation routing -> manual. Returns status."""
+def mark_manual_activity(step_ctx: StepContext, case_id: str, result_dict: dict) -> str:
+    """PRD §4 step 2b (F5): escalation routing -> manual. Emits the escalate
+    'queued' metric so the durable path records the same lifecycle metrics as the
+    orchestrator path (I2). Returns status."""
     deps = _deps()
-    deps.cases.set_status(case_id, "manual")
-    return "manual"
+    with _traced_step(deps, case_id, "escalate"):
+        deps.cases.set_status(case_id, "manual")
+        triage = (result_dict.get("triage") or {})
+        record_case_metrics(case_id, "queued", cfg=deps.cfg, outcome="escalate",
+                            flags=triage.get("flags", []))
+        return "manual"
 
 
 @durable_step
 def queue_activity(step_ctx: StepContext, case_id: str, result_dict: dict) -> str:
-    """PRD §4 step 3: queue the first draft for human review (F7)."""
+    """PRD §4 step 3: queue the first draft for human review (F7). Emits the
+    draft 'queued' metric (I2). The durable SDK runs this step body exactly once
+    (skipped on replay), so the metric is written exactly once."""
     deps = _deps()
-    case = deps.cases.get(case_id)
-    result = AgentResult.model_validate(result_dict)
-    item = step_queue(case, result, deps)
-    return item.case_id
+    with _traced_step(deps, case_id, "queue"):
+        case = deps.cases.get(case_id)
+        result = AgentResult.model_validate(result_dict)
+        item = step_queue(case, result, deps)
+        record_case_metrics(case_id, "queued", cfg=deps.cfg, outcome="draft",
+                            flags=item.flags,
+                            needs_attention=result.guardrail_report.needs_attention,
+                            turn_count=deps.cases.get(case_id).turn_count)
+        return item.case_id
 
 
 @durable_step
@@ -166,7 +202,7 @@ def handle_email_workflow(event, context: DurableContext) -> str:
     result_dict = context.step(agent_turn_activity(case_id), name="step_agent_turn")
 
     if result_dict["outcome"] == "escalate":
-        context.step(mark_manual_activity(case_id), name="mark_manual")
+        context.step(mark_manual_activity(case_id, result_dict), name="mark_manual")
         return case_id
 
     # First draft queued for review (F7). Redrafts are re-queued inside
@@ -274,18 +310,27 @@ def start_case_sync(case_id: str, deps: Deps, timeout: float = 30.0) -> Case:
     store_dir = _store_dir(deps, case_id)
     store = FileSystemExecutionStore.create(store_dir)
     scheduler, executor = _build_stack(store)
-    try:
-        payload = json.dumps({"case_id": case_id})
-        arn = executor.start_execution(_start_input(case_id, payload)).execution_arn
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if _safe_load(store, arn).is_complete:
-                break
-            if _latest_active_callback(executor, arn) is not None:
-                break  # suspended at the first review wait
-            time.sleep(0.02)
-    finally:
-        scheduler.stop()
+    # Establish the case's trace root here (I2): capture the context inside a
+    # `case` span so the durable activities (agent_turn/queue on worker threads)
+    # and the later decision side all link into one trace per case. No-op when
+    # tracing is unconfigured.
+    with stage_span("case", case_id):
+        case = deps.cases.get(case_id)
+        if case is not None:
+            case.trace_context = inject_context()
+            deps.cases.put(case)
+        try:
+            payload = json.dumps({"case_id": case_id})
+            arn = executor.start_execution(_start_input(case_id, payload)).execution_arn
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                if _safe_load(store, arn).is_complete:
+                    break
+                if _latest_active_callback(executor, arn) is not None:
+                    break  # suspended at the first review wait
+                time.sleep(0.02)
+        finally:
+            scheduler.stop()
 
     case = deps.cases.get(case_id)
     if case is None:
