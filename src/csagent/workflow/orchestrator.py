@@ -33,9 +33,12 @@ async def step_agent_turn(case: Case, deps: Deps, message: str | None = None, ll
 
 async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge_fn=None,
                           triage_fn=None) -> tuple[Case, AgentResult]:
-    """Inbound pipeline: ingest → agent turn. (F5 adds escalate routing,
-    F7 adds the review-queue step. F10 wraps this in durable execution.)"""
+    """Inbound pipeline: ingest → agent turn → escalate routing (F5).
+    (F7 adds the review-queue step. F10 wraps this in durable execution.)"""
     case = step_ingest(raw_email_key, deps)
     result = await step_agent_turn(case, deps, llm_source=llm_source, judge_fn=judge_fn,
                                    triage_fn=triage_fn)
+    if result.outcome == "escalate":
+        deps.cases.set_status(case.case_id, "manual")
+        return case, result
     return case, result
