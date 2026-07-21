@@ -99,3 +99,21 @@ def test_diff_and_decision_scripts_served(client):
     assert tc.get("/static/diff.js").status_code == 200
     assert "csRenderDiff" in tc.get("/static/diff.js").text
     assert tc.get("/static/decision.js").status_code == 200
+
+
+async def test_history_empty_state(client):
+    tc, deps = client
+    deps.cases.list_terminal = lambda: []   # force empty history without touching the shared store
+    page = tc.get("/history").text
+    assert "No closed cases yet" in page
+
+
+async def test_history_shows_edit_distance_percent(client):
+    tc, deps = client
+    case, _ = await queue_one(deps)
+    from csagent.workflow.orchestrator import process_decision
+    await process_decision(case.case_id, "edit", deps,
+                           edited_body="A completely different reply body." + " pad" * 20)
+    page = tc.get("/history").text
+    assert "edit distance" in page
+    assert "%" in page
