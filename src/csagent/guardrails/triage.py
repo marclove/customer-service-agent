@@ -1,6 +1,5 @@
-import re
-
 from csagent.config import Config
+from csagent.guardrails.pii import pii_flags
 from csagent.llm import converse_json
 from csagent.models import TriageAnnotation
 
@@ -27,18 +26,6 @@ BODY:
 Reply with JSON: {{"category": "<one of the five>", "confidence": <0..1>,
 "language": "<ISO 639-1 of the body>"}}
 """
-
-_CC_RE = re.compile(r"\b(?:\d[ -]?){13,16}\b")
-_SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-
-
-def pii_flags(text: str) -> list[str]:
-    flags = []
-    if any(len(re.sub(r"\D", "", m)) >= 13 for m in _CC_RE.findall(text)):
-        flags.append("pii:credit_card")
-    if _SSN_RE.search(text):
-        flags.append("pii:ssn")
-    return flags
 
 
 def classify_email(subject: str, body: str, cfg: Config | None = None) -> TriageAnnotation:
