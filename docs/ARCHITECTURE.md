@@ -6,8 +6,8 @@ introducing each subsystem at the point the request reaches it. Read it
 top-to-bottom for the whole story, or jump to a section from the table of
 contents.
 
-For getting the system running locally, see [SETUP.md](../SETUP.md). For the
-product rationale and feature definitions, see [PRD.md](../PRD.md).
+For getting the system running locally, see [SETUP.md](SETUP.md). For the
+product rationale and feature definitions, see [PRD.md](PRD.md).
 
 ## Contents
 
@@ -55,7 +55,7 @@ never sees raw model output; they see a draft with its sources and risk flags.
 
 ## Design principles
 
-Four principles from the [PRD](../PRD.md) drive the design. They're worth
+Four principles from the [PRD](PRD.md) drive the design. They're worth
 keeping in mind because most non-obvious decisions in the code trace back to
 one of them:
 
@@ -498,7 +498,7 @@ The test suite (`tests/`) is built around the offline seams described above:
 There's also a developer smoke-check script,
 `scripts/seed_review_queue.py`, that runs a curated set of emails through the
 _real_ pipeline to validate a local setup end-to-end and populate the review
-console (see [SETUP.md](../SETUP.md)).
+console (see [SETUP.md](SETUP.md)).
 
 ---
 
