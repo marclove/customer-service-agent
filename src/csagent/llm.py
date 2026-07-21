@@ -20,9 +20,12 @@ def converse(prompt: str, system: str | None = None, cfg: Config | None = None) 
 def _parse_json_reply(text: str) -> dict:
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
-        return json.loads(cleaned)
+        parsed = json.loads(cleaned)
     except json.JSONDecodeError as e:
         raise ValueError(f"model reply is not JSON: {text[:200]!r}") from e
+    if not isinstance(parsed, dict):
+        raise ValueError(f"model reply is valid JSON but not an object: {text[:200]!r}")
+    return parsed
 
 
 def converse_json(prompt: str, system: str | None = None, cfg: Config | None = None) -> dict:
