@@ -179,6 +179,7 @@ class ReviewItem(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
     tool_trace: list[dict] = Field(default_factory=list)
+    triage: TriageAnnotation | None = None
     flags: list[str] = Field(default_factory=list)
     callback_token: str
     status: Literal["pending_review", "decided"] = "pending_review"

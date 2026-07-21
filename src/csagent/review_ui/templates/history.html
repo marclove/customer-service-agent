@@ -1,16 +1,53 @@
 {% extends "base.html" %}
+{% from "_macros.html" import decision_badge, badge %}
 {% block content %}
-<h2>Case history</h2>
-<p><a href="/">← back to queue</a></p>
+<hgroup>
+  <h2>Case history</h2>
+  <p><a href="/">← back to queue</a></p>
+</hgroup>
+
+{% if not rows %}
+  <article><strong>No closed cases yet.</strong> Decisions you make will appear here.</article>
+{% else %}
 {% for row in rows %}
-<div class="pane">
-  <h3>{{ row.case.case_id }} — {{ row.case.subject }}
-    <span class="flag">{{ row.case.status }}</span></h3>
-  <p>Decision: {{ row.item.decision if row.item else "—" }}
-     {% if row.item and row.item.edit_distance is not none %}
-       · edit distance {{ row.item.edit_distance }}{% endif %}
-     · turns {{ row.case.turn_count }}</p>
-  {% if row.sent_body %}<pre style="white-space: pre-wrap">{{ row.sent_body }}</pre>{% endif %}
-</div>
+<article>
+  <header>
+    <strong>{{ row.case.case_id }} — {{ row.case.subject }}</strong>
+    {{ badge(row.case.status, 'medium') }}
+    {% if row.item %}{{ decision_badge(row.item.decision) }}{% endif %}
+    {% if row.item and row.item.decided_at %}
+      <span title="{{ row.item.decided_at }}">· {{ row.item.decided_at|reltime }}</span>{% endif %}
+  </header>
+  <p>
+    Turns {{ row.case.turn_count }}
+    {% if row.item and row.item.edit_distance is not none %}
+      · edit distance {{ row.item.edit_distance|edit_distance }}{% endif %}
+  </p>
+  {% if row.item and row.item.reviewer_notes %}
+    <p><strong>Reviewer notes:</strong> {{ row.item.reviewer_notes }}</p>
+  {% endif %}
+  {% if row.sent_body %}
+    <details>
+      <summary>Sent reply</summary>
+      <pre>{{ row.sent_body }}</pre>
+    </details>
+    {% if row.item and row.item.draft_body and row.item.draft_body != row.sent_body %}
+    <details data-hist-diff data-original="{{ row.item.draft_body }}" data-sent="{{ row.sent_body }}">
+      <summary>Diff: original draft → sent</summary>
+      <div class="diff" data-diff></div>
+    </details>
+    {% endif %}
+  {% endif %}
+</article>
 {% endfor %}
+{% endif %}
+
+<script src="/static/diff.js" defer></script>
+<script>
+  window.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll("[data-hist-diff]").forEach(function (el) {
+      window.csRenderDiff(el.dataset.original, el.dataset.sent, el.querySelector("[data-diff]"));
+    });
+  });
+</script>
 {% endblock %}

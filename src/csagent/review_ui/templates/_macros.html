@@ -1,0 +1,30 @@
+{% macro badge(text, kind) -%}
+<span class="badge badge-{{ kind }}">{{ text }}</span>
+{%- endmacro %}
+
+{% macro risk_badge(item) -%}
+{% set lvl = item|risk_level %}{{ badge(lvl, lvl) }}
+{%- endmacro %}
+
+{% macro guardrail_badge(item) -%}
+{% set s = item|guardrail_summary %}
+{% if s == 'all pass' %}{{ badge(s, 'pass') }}
+{% elif s == '—' %}<span class="chip">—</span>
+{% else %}{{ badge(s, 'fail') }}{% endif %}
+{%- endmacro %}
+
+{% macro source_badge(source_type) -%}
+{% if source_type == 'kb' %}{{ badge('KB', 'kb') }}{% else %}{{ badge('tool', 'tool') }}{% endif %}
+{%- endmacro %}
+
+{% macro decision_badge(decision) -%}
+{% if decision %}{{ badge(decision, decision) }}{% else %}<span class="chip">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro flag_chips(flags) -%}
+{% for f in flags %}<span class="chip">{{ f }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro triage_chip(triage) -%}
+{% if triage %}<span class="chip">{{ triage.category }} · {{ (triage.confidence * 100)|round|int }}%</span>{% endif %}
+{%- endmacro %}

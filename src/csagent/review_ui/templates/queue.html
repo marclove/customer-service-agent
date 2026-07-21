@@ -1,19 +1,39 @@
 {% extends "base.html" %}
+{% from "_macros.html" import risk_badge, guardrail_badge, flag_chips, triage_chip %}
 {% block content %}
-<h2>Pending review ({{ items|length }})</h2>
-<p><a href="/history">Case history →</a></p>
+<hgroup>
+  <h2>Pending review ({{ items|length }})</h2>
+  <p>Drafts awaiting a human decision — riskiest details called out per row.</p>
+</hgroup>
+
+{% if not items %}
+  <article><strong>Queue is clear.</strong> No drafts are waiting for review right now.</article>
+{% else %}
+<figure>
 <table>
-  <tr><th>Case</th><th>Subject</th><th>From</th><th>Queued</th><th>Flags</th></tr>
+  <thead>
+    <tr>
+      <th>Case</th><th>Subject</th><th>From</th><th>Queued</th>
+      <th>Risk</th><th>Guardrails</th><th>Flags</th><th>Turn</th><th>Triage</th>
+    </tr>
+  </thead>
+  <tbody>
   {% for item in items %}
   {% set case = cases[item.case_id] %}
   <tr>
     <td><a href="/case/{{ item.case_id }}">{{ item.case_id }}</a></td>
     <td>{{ case.subject }}</td>
     <td>{{ case.customer_email }}</td>
-    <td>{{ item.created_at[:19] }}</td>
-    <td>{% for f in item.flags %}<span class="flag">{{ f }}</span>{% endfor %}
-        {% if item.guardrail_report.needs_attention %}<span class="flag">needs_attention</span>{% endif %}</td>
+    <td><span title="{{ item.created_at }}">{{ item.created_at|reltime }}</span></td>
+    <td>{{ risk_badge(item) }}</td>
+    <td>{{ guardrail_badge(item) }}</td>
+    <td>{{ flag_chips(item.flags) }}</td>
+    <td>{{ case.turn_count }}</td>
+    <td>{{ triage_chip(item.triage) }}</td>
   </tr>
   {% endfor %}
+  </tbody>
 </table>
+</figure>
+{% endif %}
 {% endblock %}

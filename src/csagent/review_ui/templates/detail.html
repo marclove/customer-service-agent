@@ -1,47 +1,87 @@
 {% extends "base.html" %}
+{% from "_macros.html" import risk_badge, guardrail_badge, source_badge, flag_chips, triage_chip, badge %}
 {% block content %}
-<h2>{{ case.case_id }} — {{ case.subject }}</h2>
+<hgroup>
+  <h2>{{ case.case_id }} — {{ case.subject }}</h2>
+  <p><a href="/">← back to queue</a></p>
+</hgroup>
 
-<div class="pane">
-  <h3>Customer email ({{ case.customer_email }})</h3>
-  <pre style="white-space: pre-wrap">{{ email.body }}</pre>
+<div class="meta-row">
+  {{ badge(case.status, 'medium') }}
+  {{ risk_badge(item) }}
+  {{ guardrail_badge(item) }}
+  <span>Turn {{ case.turn_count }}</span>
+  <span title="{{ item.created_at }}">Queued {{ item.created_at|reltime }}</span>
+  {{ triage_chip(item.triage) }}
+  {{ flag_chips(item.flags) }}
 </div>
 
-<div class="pane">
-  <h3>Draft (turn {{ case.turn_count }})</h3>
-  <pre style="white-space: pre-wrap">{{ item.draft_body }}</pre>
+<article>
+  <header><strong>Customer email</strong> · {{ case.customer_email }}</header>
+  <pre>{{ email.body }}</pre>
+</article>
+
+<article>
+  <header><strong>Draft</strong> · turn {{ case.turn_count }}</header>
+  <pre>{{ item.draft_body }}</pre>
   <h4>Citations</h4>
+  {% if item.citations %}
   <ul>{% for c in item.citations %}
-    <li><b>{{ c.marker }}</b> <code>{{ c.source_id }}</code>
-      <details><summary>evidence</summary><pre style="white-space: pre-wrap">{{ c.snippet }}</pre></details></li>
+    <li>{{ source_badge(c.source_type) }} <strong>{{ c.marker }}</strong>
+      <code>{{ c.source_id }}</code>
+      <details><summary>evidence</summary><pre>{{ c.snippet }}</pre></details></li>
   {% endfor %}</ul>
-</div>
+  {% else %}<p><em>No citations.</em></p>{% endif %}
+</article>
 
-<div class="pane">
-  <h3>Guardrail report {% if item.guardrail_report.needs_attention %}<span class="flag">needs_attention</span>{% endif %}</h3>
-  <table>{% for r in item.guardrail_report.results %}
-    <tr><td>{{ r.name }}</td>
-        <td class="{{ 'passed' if r.passed else 'failed' }}">{{ 'pass' if r.passed else 'FAIL' }}</td>
-        <td>{{ r.score if r.score is not none else '' }}</td><td>{{ r.details }}</td></tr>
-  {% endfor %}</table>
+<article>
+  <header><strong>Guardrail report</strong>
+    {% if item.guardrail_report.needs_attention %}{{ badge('needs attention', 'fail') }}{% endif %}
+  </header>
+  <table>
+    <thead><tr><th>Check</th><th>Result</th><th>Score</th><th>Details</th></tr></thead>
+    <tbody>{% for r in item.guardrail_report.results %}
+    <tr>
+      <td>{{ r.name }}</td>
+      <td>{% if r.passed %}{{ badge('pass', 'pass') }}{% else %}{{ badge('FAIL', 'fail') }}{% endif %}</td>
+      <td>{{ r.score if r.score is not none else '' }}</td>
+      <td>{{ r.details }}</td>
+    </tr>
+    {% endfor %}</tbody>
+  </table>
   <h4>Tool trace</h4>
-  <table>{% for t in item.tool_trace %}
-    <tr><td>{{ t.tool }}</td><td><code>{{ t.args }}</code></td><td>{{ t.result_summary }}</td></tr>
-  {% endfor %}</table>
-</div>
+  {% if item.tool_trace %}
+  <table>
+    <thead><tr><th>Tool</th><th>Args</th><th>Result</th></tr></thead>
+    <tbody>{% for t in item.tool_trace %}
+    <tr><td>{{ t.tool }}</td><td><code>{{ t.args|tool_args }}</code></td><td>{{ t.result_summary }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p><em>No tool calls.</em></p>{% endif %}
+</article>
 
-<div class="pane">
-  <h3>Decision</h3>
-  <form method="post" action="/case/{{ case.case_id }}/decision">
+<article>
+  <header><strong>Decision</strong></header>
+  <form method="post" action="/case/{{ case.case_id }}/decision" data-draft="{{ item.draft_body }}">
     <input type="hidden" name="callback_token" value="{{ item.callback_token }}">
-    <p><label><input type="radio" name="decision" value="approve" checked> Approve as-is</label><br>
-       <label><input type="radio" name="decision" value="edit"> Edit &amp; approve</label><br>
-       <label><input type="radio" name="decision" value="reject"> Reject with notes (agent redrafts)</label></p>
-    <p><b>Edited body</b> (used only with Edit &amp; approve):<br>
-       <textarea name="edited_body">{{ item.draft_body }}</textarea></p>
-    <p><b>Notes to the agent</b> (used only with Reject):<br>
-       <textarea name="notes" style="min-height:4rem"></textarea></p>
+    <fieldset>
+      <label><input type="radio" name="decision" value="approve" checked> Approve as-is</label>
+      <label><input type="radio" name="decision" value="edit"> Edit &amp; approve</label>
+      <label><input type="radio" name="decision" value="reject"> Reject with notes (agent redrafts)</label>
+    </fieldset>
+    <div data-field="edit" hidden>
+      <label>Edited body
+        <textarea name="edited_body" rows="10">{{ item.draft_body }}</textarea>
+      </label>
+      <details><summary>Diff vs. original draft</summary><div class="diff" data-diff></div></details>
+    </div>
+    <div data-field="reject" hidden>
+      <label>Notes to the agent
+        <textarea name="notes" rows="4"></textarea>
+      </label>
+    </div>
     <button type="submit">Submit decision</button>
   </form>
-</div>
+</article>
+<script src="/static/decision.js" defer></script>
 {% endblock %}

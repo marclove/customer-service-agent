@@ -9,15 +9,22 @@ from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.parser import parse_email
+from csagent.review_ui import presenters
 from csagent.workflow.durable import resume_case
 from csagent.workflow.orchestrator import process_decision
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+TEMPLATES.env.filters["risk_level"] = presenters.risk_level
+TEMPLATES.env.filters["guardrail_summary"] = presenters.guardrail_summary
+TEMPLATES.env.filters["edit_distance"] = presenters.format_edit_distance
+TEMPLATES.env.filters["tool_args"] = presenters.format_tool_args
+TEMPLATES.env.filters["reltime"] = presenters.format_relative_time
 
 
 def create_app(deps: Deps | None = None) -> FastAPI:
@@ -34,6 +41,7 @@ def create_app(deps: Deps | None = None) -> FastAPI:
         from csagent.observability.tracing import configure
         configure()
     app = FastAPI(title="Aurelia Home — Review Console")
+    app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 
     @app.get("/")
     def queue(request: Request):
