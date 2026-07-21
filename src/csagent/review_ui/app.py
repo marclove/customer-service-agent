@@ -59,12 +59,16 @@ def create_app(deps: Deps | None = None) -> FastAPI:
             # Durable case: resolve the workflow's wait_for_callback (the local
             # analogue of a SendTaskSuccess call). The workflow's decide step runs
             # process_decision itself, so we must NOT also call it here.
-            await resume_case(
-                case_id,
-                {"decision": decision, "edited_body": edited_body or None,
-                 "notes": notes or None},
-                deps,
-            )
+            item = deps.reviews.get(case_id)
+            stale = item is None or item.callback_token != callback_token
+            if case.status in ("pending_review", "redrafting") and not stale:
+                await resume_case(
+                    case_id,
+                    {"decision": decision, "edited_body": edited_body or None,
+                     "notes": notes or None},
+                    deps,
+                )
+            # else: already decided or a stale form token -> idempotent no-op.
         else:
             # Non-durable path (eval harness / interactive orchestrator demo).
             await process_decision(case_id, decision, deps,

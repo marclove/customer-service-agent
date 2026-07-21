@@ -259,11 +259,12 @@ async def test_workflow_resumes_after_simulated_crash(deps, tmp_path, monkeypatc
     #     stay green regardless. The real exactly-once proof is the
     #     `queue_step_calls` counter asserted below, which counts actual
     #     invocations of the queueing step body across the crash+resume.
-    ddb = deps.reviews._ddb
-    scan = ddb.scan(TableName="cs-review-items",
-                    FilterExpression="case_id = :c",
-                    ExpressionAttributeValues={":c": {"S": case_id}})
-    assert scan["Count"] == 1
+    from csagent.stores.dynamo import _scan_all
+
+    rows = _scan_all(deps.reviews._ddb, TableName="cs-review-items",
+                     FilterExpression="case_id = :c",
+                     ExpressionAttributeValues={":c": {"S": case_id}})
+    assert len(rows) == 1
     review = deps.reviews.get(case_id)
     assert review is not None and review.decision == "approve"
 

@@ -181,6 +181,45 @@ def test_ui_durable_redraft_then_approve(ddeps):
     assert closed.status == "closed" and closed.outbound_ref
 
 
+def test_ui_double_submit_is_idempotent(ddeps):
+    """A double-submit / browser refresh on an already-decided durable case must
+    be a graceful no-op (redirect), not a 500 from resolving a spent callback."""
+    key = send_email_fixture("fixtures/emails/wismo_shipped.eml", ddeps.cfg)
+    llm = ScriptedLlmSource(script=[
+        [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
+        [text_part("Your table is near Denver [1]." + PAD * 3)],
+    ])
+    set_activity_deps(ddeps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
+    case = handle_inbound_notification(_detail(ddeps, key), ddeps)
+    client = TestClient(create_app(ddeps))
+    item = ddeps.reviews.get(case.case_id)
+
+    r1 = _post_decision(client, case.case_id, item.callback_token, "approve")
+    assert r1.status_code == 303
+    assert ddeps.cases.get(case.case_id).status == "closed"
+    # Resubmit the same (now stale) form: idempotent, no 500, still closed.
+    r2 = _post_decision(client, case.case_id, item.callback_token, "approve")
+    assert r2.status_code == 303
+    assert ddeps.cases.get(case.case_id).status == "closed"
+
+
+def test_ingest_case_releases_claim_on_failure(ddeps, monkeypatch):
+    """If ingest fails after the message id is claimed, the claim is released so
+    an SQS redelivery can retry (the email is not permanently dropped)."""
+    import csagent.workflow.ingestion as ingestion_mod
+
+    mid = f"<{uuid.uuid4().hex}@test.local>"
+
+    def boom(key, deps):
+        raise RuntimeError("transient S3 failure")
+
+    monkeypatch.setattr(ingestion_mod, "step_ingest", boom)
+    with pytest.raises(RuntimeError):
+        ingestion_mod.ingest_case("inbound/whatever.eml", mid, ddeps)
+    # Claim was released -> a later delivery can claim it again.
+    assert ddeps.processed.claim(mid) is True
+
+
 def test_ui_nondurable_case_still_uses_process_decision(ddeps):
     """Backward-compat: a case created via the non-durable orchestrator path has
     no durable_arn, so the UI resolves it through process_decision as before."""

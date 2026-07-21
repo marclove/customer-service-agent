@@ -2,6 +2,23 @@ from csagent.config import Config, aws_client
 from csagent.models import Case, CaseStatus, Customer, Order, ReviewDecision, ReviewItem, now_iso
 
 
+def _scan_all(ddb, **scan_kwargs) -> list[dict]:
+    """Scan a table across ALL pages. DynamoDB paginates on *scanned* items
+    (before the FilterExpression applies), so accumulated non-matching rows can
+    push matching items onto later pages — a single scan() page silently drops
+    them. Follow LastEvaluatedKey to return every matching item."""
+    items: list[dict] = []
+    start_key = None
+    while True:
+        if start_key is not None:
+            scan_kwargs["ExclusiveStartKey"] = start_key
+        resp = ddb.scan(**scan_kwargs)
+        items.extend(resp.get("Items", []))
+        start_key = resp.get("LastEvaluatedKey")
+        if not start_key:
+            return items
+
+
 class CaseStore:
     def __init__(self, cfg: Config | None = None):
         self._cfg = cfg or Config()
@@ -42,13 +59,14 @@ class CaseStore:
         return case.turn_count
 
     def list_terminal(self) -> list[Case]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName=self._table,
             FilterExpression="#s IN (:c, :m)",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":c": {"S": "closed"}, ":m": {"S": "manual"}},
         )
-        cases = [Case.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        cases = [Case.model_validate_json(i["data"]["S"]) for i in rows]
         return sorted(cases, key=lambda c: c.updated_at, reverse=True)
 
 
@@ -88,12 +106,13 @@ class OrderStore:
         return Order.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
 
     def list_for_customer(self, email: str) -> list[Order]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName="cs-orders",
             FilterExpression="customer_email = :e",
             ExpressionAttributeValues={":e": {"S": email}},
         )
-        return [Order.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return [Order.model_validate_json(i["data"]["S"]) for i in rows]
 
 
 class ReviewItemStore:
@@ -113,13 +132,14 @@ class ReviewItemStore:
         return ReviewItem.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
 
     def list_pending(self) -> list[ReviewItem]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName="cs-review-items",
             FilterExpression="#s = :p",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":p": {"S": "pending_review"}},
         )
-        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in rows]
         return sorted(items, key=lambda i: i.created_at)
 
     def record_decision(self, case_id: str, decision: ReviewDecision,
@@ -166,3 +186,11 @@ class ProcessedMessageStore:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
                 return False
             raise
+
+    def release(self, message_id: str) -> None:
+        """Release a claim so a redelivery can retry — used when processing fails
+        after the claim but before the Case is created, so a transient error
+        doesn't permanently drop the email."""
+        self._ddb.delete_item(
+            TableName=self._table, Key={"message_id": {"S": message_id}}
+        )

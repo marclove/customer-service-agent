@@ -314,7 +314,9 @@ def resume_case_sync(case_id: str, decision: dict, deps: Deps, timeout: float = 
     try:
         callback_id = _latest_active_callback(executor, arn)
         if callback_id is None:
-            raise RuntimeError(f"case {case_id} has no pending review callback to resolve")
+            # No pending callback: the case was already decided (e.g. a
+            # double-submit / browser refresh). Idempotent no-op.
+            return case
         executor.send_callback_success(callback_id, result=json.dumps(decision).encode())
         # Drive forward: done, or a NEW review callback (redraft) appears.
         deadline = time.time() + timeout

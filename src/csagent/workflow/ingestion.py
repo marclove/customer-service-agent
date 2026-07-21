@@ -25,7 +25,13 @@ def ingest_case(key: str, message_id: str, deps: Deps) -> Case | None:
     Returns the Case, or None if this message was already processed (duplicate)."""
     if not deps.processed.claim(message_id):
         return None
-    return step_ingest(key, deps)
+    try:
+        return step_ingest(key, deps)
+    except Exception:
+        # Ingest failed after claiming the id; release it so an SQS redelivery
+        # can retry rather than the email being permanently dropped.
+        deps.processed.release(message_id)
+        raise
 
 
 def handle_inbound_notification(detail: dict, deps: Deps) -> Case | None:
