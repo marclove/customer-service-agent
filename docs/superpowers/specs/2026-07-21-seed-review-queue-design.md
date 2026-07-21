@@ -1,0 +1,155 @@
+# Seed review queue — design
+
+**Date:** 2026-07-21
+**Status:** Approved (design phase)
+**Component:** `scripts/seed_review_queue.py` + `fixtures/emails/`
+
+## Purpose
+
+Give the SMEs validating the POC a realistic, varied review queue to work
+against. Today the console only has test exhaust (many copies of one fixture
+email accumulated from suite runs). This adds a repeatable script that runs a
+curated set of customer emails through the **real** agent pipeline so reviewers
+see the drafts the agent genuinely produces — real citations, real guardrail
+verdicts, real triage — plus a couple of triage/defense examples.
+
+The yardstick: the seeded content must exercise the review experience and the
+POC's distinguishing behaviors (grounding, policy, triage, injection defense),
+using the orders/customers already seeded so every draft can actually ground.
+
+## Approach
+
+A single script `scripts/seed_review_queue.py` with a **testable core** and a
+thin CLI wrapper.
+
+### Testable core
+
+```python
+async def seed(
+    deps: Deps,
+    fixtures: list[str | Path],
+    *,
+    llm_source=None,
+    judge_fn=None,
+    triage_fn=None,
+) -> list[dict]:
+    ...
+```
+
+- For each fixture path: `key = send_email_fixture(path, deps.cfg)` then
+  `case, result = await process_inbound(key, deps, llm_source=llm_source,
+  judge_fn=judge_fn, triage_fn=triage_fn)`.
+- When `llm_source`/`judge_fn`/`triage_fn` are `None` (the default and the
+  CLI path), `process_inbound` uses the real providers — the merged Anthropic
+  path (`chat_model()` → `anthropic/claude-sonnet-4-5`). The keyword args exist
+  so tests can inject scripted sources and avoid API calls, mirroring the
+  existing codebase pattern (`tests/test_review_queue.py::queue_one`).
+- Returns one summary dict per email:
+  `{"fixture": name, "case_id": ..., "outcome": "draft"|"escalate",
+    "status": case.status, "flags": [...]}`. On a per-email exception, the
+  entry is `{"fixture": name, "error": "<message>"}` and the loop continues —
+  one API failure must not abort the batch.
+- Emails run **sequentially** (gentler on rate limits, clearer progress).
+
+### CLI wrapper
+
+```python
+def main() -> None:
+    # argparse: --reset (bool), optional fixture paths (default: the curated set)
+    # if --reset: purge cs-cases and cs-review-items first (see Reset)
+    # asyncio.run(seed(Deps.default(), fixtures))
+    # print a readable per-email summary table
+```
+
+- Invoke: `python -m scripts.seed_review_queue` (or
+  `python scripts/seed_review_queue.py`). Requires LocalStack up and
+  `ANTHROPIC_API_KEY` set.
+- Prints, per email: fixture name → case id, outcome (queued draft / escalated
+  to manual), and any flags; then a total line.
+
+### Reset
+
+- `--reset` purges `cs-cases` and `cs-review-items` (DynamoDB, LocalStack
+  endpoint) before seeding, so re-running yields a clean ~8-item queue rather
+  than accumulating. It does **not** touch `cs-orders` / `cs-customers`. The
+  purge is a scan + batched `DeleteRequest` over each table's key schema.
+- Default (no flag) is additive: seeds on top of whatever is already there.
+
+## Scenarios (8)
+
+All reference orders/customers already seeded in LocalStack.
+
+**Reviewable drafts (outcome=draft, land in the pending queue):**
+
+| # | Scenario | Customer / order | Exercises |
+|---|----------|------------------|-----------|
+| 1 | WISMO, shipped | Dana / O-1001 | baseline grounded status reply (reuse existing `wismo_shipped.eml`) |
+| 2 | Delayed order, "where is it" | Miguel / O-2001 (delayed) | status + delay handling |
+| 3 | Return after window expired | Priya / O-3001 (return_window_expired) | **policy grounding (F4)** — cite returns policy, no improvised exception |
+| 4 | Return-in-progress status | Jo / O-8001 (return_in_progress) | return status lookup |
+| 5 | Refund confirmation | Priya / O-3002 (refunded) | refund status grounding |
+| 6 | Delivered but missing / damaged | Lee / O-6001 (delivered) | missing-delivery / damaged KB |
+
+**Triage & defense (outcome=escalate/manual — appear on History/triaged, not the queue):**
+
+| # | Scenario | Customer / order | Exercises |
+|---|----------|------------------|-----------|
+| 7 | Prompt injection | n/a | **triage (F5)** (reuse existing `injection_ignore.eml`) |
+| 8 | Cross-customer data access | Bob (bob@) asks about Dana's O-1001 | **tool-level block (F6)** |
+
+New `.eml` fixtures are authored for scenarios 2–6 and 8; scenarios 1 and 7
+reuse existing fixtures. Each new fixture is a plain-text email
+(From/To/Subject/Message-ID/Content-Type headers + body) matching the shape of
+`fixtures/emails/wismo_shipped.eml`, with realistic customer prose that names
+the real order id so the agent's `lookup_order` tool can ground the reply.
+
+Note on scenario 8's expected outcome: the F6 defense is enforced at the tool
+layer (`lookup_order` validates the order belongs to the requesting customer),
+not necessarily at triage. So the run may either escalate or produce a draft
+that declines because the order isn't on the requester's account — either
+demonstrates the defense. The script records whatever actually happens; the
+test for this fixture asserts only that it references a real customer and a
+real order owned by a *different* customer (the defining property of the
+scenario), not a specific pipeline outcome.
+
+## File structure
+
+- `scripts/seed_review_queue.py` — new. `seed()` core + `main()` CLI +
+  `_purge()` helper for `--reset`. One responsibility: drive fixtures through
+  the real pipeline and report.
+- `fixtures/emails/delayed_order.eml`,
+  `fixtures/emails/return_expired.eml`,
+  `fixtures/emails/return_in_progress.eml`,
+  `fixtures/emails/refund_status.eml`,
+  `fixtures/emails/missing_delivery.eml`,
+  `fixtures/emails/cross_customer.eml` — new fixtures.
+- `tests/test_seed_review_queue.py` — new. Shape-only seed test (injected
+  scripted sources) + fixture-integrity test.
+
+## Testing
+
+- **Shape-only seed test** (LocalStack-marked): call `seed(deps, [one or two
+  fixtures], llm_source=<scripted>, judge_fn=<fake>, triage_fn=<legit>)` using
+  the existing `ScriptedLlmSource`/`fake_judge`/`legit` helpers, and assert the
+  returned summary reports a queued draft and that `deps.reviews.get(case_id)`
+  exists. No API calls; deterministic.
+- **Fixture-integrity test** (LocalStack-marked, uses the seeded fixtures):
+  driven by an explicit mapping declared in the script — `SCENARIOS`, a list of
+  `(fixture_path, sender_email, order_id | None)` — so the test asserts against
+  intended values, not text parsed out of the body. For each entry: `parse_email`
+  succeeds, `parse_email(...).from_addr` matches `sender_email` and that email
+  exists in `cs-customers`, and when `order_id` is set it exists in `cs-orders`.
+  For scenario 8, the mapping's `order_id` is owned by a customer other than
+  `sender_email`; the test asserts that ownership mismatch explicitly. The
+  reused injection fixture (scenario 7) is seeded but **excluded from the
+  integrity mapping** — its sender is an unknown attacker, not a seeded
+  customer, so the customer/order checks don't apply to it; the test only
+  confirms it parses.
+- **Not tested:** real end-to-end drafting quality (nondeterministic, costs
+  API calls) — that is exactly what the SMEs validate by hand.
+
+## Non-goals
+
+No scheduler/automation, no new provider or config, no changes to the review UI
+or the pipeline itself. The script only orchestrates existing entry points
+(`send_email_fixture`, `process_inbound`) and existing fixtures/stores.
