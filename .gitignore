@@ -223,3 +223,7 @@ sessions/
 data/
 !fixtures/data/
 !fixtures/data/**
+
+# Vendored gamelan library docs — kept locally for reference, removed from
+# version control (purged from history 2026-07-21).
+docs/gamelan/
