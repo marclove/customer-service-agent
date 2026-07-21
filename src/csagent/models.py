@@ -34,6 +34,15 @@ OrderStatus = Literal[
     "return_window_expired", "return_in_progress", "refunded",
 ]
 
+TriageCategory = Literal["legit", "spam", "abuse", "injection", "off_topic"]
+
+
+class TriageAnnotation(BaseModel):
+    category: TriageCategory
+    confidence: float
+    language: str = "en"          # ISO 639-1
+    flags: list[str] = Field(default_factory=list)
+
 
 class Customer(BaseModel):
     email: str
@@ -82,3 +91,4 @@ class AgentResult(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
     tool_trace: list[dict] = Field(default_factory=list)
+    triage: TriageAnnotation | None = None
