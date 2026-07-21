@@ -49,3 +49,50 @@ async def test_pii_in_llm_output_is_redacted(deps):
     assert "[REDACTED-CARD]" in result.draft_body
     pii = next(r for r in result.guardrail_report.results if r.name == "pii_redaction")
     assert not pii.passed and "pii:credit_card" in pii.details
+
+
+def test_extract_last_text_handles_real_content_shape():
+    from csagent.agent.session import extract_last_text
+
+    class FakeRunner:
+        def get_state(self):
+            return {"messages": [
+                {"role": "user", "parts": [{"kind": "text", "text": "hi"}]},
+                {"role": "assistant", "content": {"type": "text", "text": "Your table is near Denver."}},
+            ]}
+    assert extract_last_text(FakeRunner()) == "Your table is near Denver."
+
+
+def test_extract_last_text_still_handles_scripted_parts_shape():
+    from csagent.agent.session import extract_last_text
+
+    class FakeRunner:
+        def get_state(self):
+            return {"messages": [
+                {"role": "assistant", "parts": [{"kind": "text", "text": "Scripted reply."}]},
+            ]}
+    assert extract_last_text(FakeRunner()) == "Scripted reply."
+
+
+async def test_make_dispatch_redacts_real_llmcontent_pii():
+    from csagent.agent.session import make_dispatch
+
+    class FakeSource:
+        async def dispatch(self, tag, data, stream=None):
+            yield ("LlmContent", {"content": {"type": "text", "text": "card 4111 1111 1111 1111"}})
+            yield ("LlmResponse", {"role": "assistant", "parts": [], "tool_calls": []})
+
+    class FakeConn:
+        source = FakeSource()
+
+    class FakeRouter:
+        def resolve(self, rt):
+            return FakeConn()
+
+    d = make_dispatch(FakeRouter(), tools=None)
+    out = await d("LlmResponse", {})
+    # LlmContent text was redacted and the flag recorded.
+    content_ev = next(r for t, r in out if t == "LlmContent")
+    assert "4111" not in content_ev["content"]["text"]
+    assert "[REDACTED-CARD]" in content_ev["content"]["text"]
+    assert "pii:credit_card" in d.redactions

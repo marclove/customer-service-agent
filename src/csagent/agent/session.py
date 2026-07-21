@@ -98,8 +98,24 @@ def extract_last_text(runner: SessionRunner) -> str:
     if not messages:
         return ""
     last = messages[-1]
-    parts = last["parts"] if isinstance(last, dict) else last.parts
-    return "\n".join(p.get("text", "") for p in parts if p.get("kind") == "text").strip()
+    if not isinstance(last, dict):
+        last = {"parts": getattr(last, "parts", None), "content": getattr(last, "content", None)}
+    texts: list[str] = []
+    # Scripted-double / gamelan `parts` shape: [{"kind":"text","text":...}].
+    for p in last.get("parts") or []:
+        if isinstance(p, dict) and p.get("kind") == "text":
+            texts.append(p.get("text", ""))
+    # Real provider (LiteLLM/OpenAI/Anthropic) `content` shape: a text block
+    # dict {"type":"text","text":...}, a list of such blocks, or a plain string.
+    content = last.get("content")
+    if isinstance(content, dict):
+        content = [content]
+    elif isinstance(content, str):
+        content = [{"type": "text", "text": content}]
+    for c in content or []:
+        if isinstance(c, dict) and c.get("type") == "text":
+            texts.append(c.get("text", ""))
+    return "\n".join(t for t in texts if t).strip()
 
 
 def make_dispatch(router: Router, tools):
@@ -139,6 +155,16 @@ def make_dispatch(router: Router, tools):
                             dispatch.redactions.extend(flags)
                     parts.append(part)
                 result = {**result, "parts": parts}
+            elif tag == "LlmContent":
+                # Real provider carries assistant text in a content block, not
+                # in LlmResponse.parts — redact it here too so the PII guardrail
+                # is effective against the live LLM.
+                content = result.get("content")
+                if isinstance(content, dict) and content.get("type") == "text":
+                    redacted, flags = redact_pii(content.get("text", ""))
+                    if flags:
+                        dispatch.redactions.extend(flags)
+                    result = {**result, "content": {**content, "text": redacted}}
             out.append((tag, result))
         return out
 
