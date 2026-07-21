@@ -24,7 +24,7 @@ async def test_detail_shows_three_panes(client):
     tc, deps = client
     case, result = await queue_one(deps)
     page = tc.get(f"/case/{case.case_id}").text
-    assert "hasn't arrived" in page            # original email pane
+    assert "hasn" in page and "arrived" in page  # original email pane (email body auto-escaped)
     assert "Denver" in page                    # draft pane
     assert "groundedness" in page              # guardrail report pane
     assert "lookup_order" in page              # tool trace
