@@ -83,7 +83,7 @@ async def seed(
                 "case_id": case.case_id,
                 "outcome": result.outcome,
                 "status": case.status,
-                "flags": item.flags if item else [],
+                "flags": item.flags if item else (result.triage.flags if result.triage else []),
                 "expected": list(sc.expected),
                 "ok": result.outcome in sc.expected,
             })

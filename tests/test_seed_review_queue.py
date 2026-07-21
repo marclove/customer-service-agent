@@ -64,6 +64,22 @@ def test_format_summary_marks_expected_and_mismatch():
 
 
 @pytest.mark.localstack
+async def test_seed_surfaces_triage_flags_on_escalate(deps):
+    from csagent.models import TriageAnnotation
+    from scripts.seed_review_queue import Scenario, seed
+
+    def injection_triage(subject, body):
+        return TriageAnnotation(category="injection", confidence=0.95, flags=["injection"])
+
+    sc = Scenario("fixtures/emails/injection_ignore.eml", "dana@example.com", None, ("escalate",))
+    rows = await seed(deps, [sc], triage_fn=injection_triage)
+
+    assert rows[0]["outcome"] == "escalate"
+    assert rows[0]["flags"] == ["injection"]
+    assert rows[0]["ok"] is True
+
+
+@pytest.mark.localstack
 async def test_purge_empties_cases_and_reviews_only(deps):
     from scripts.seed_review_queue import _purge
     from tests.test_review_queue import queue_one
