@@ -25,10 +25,10 @@ The current UI (three Jinja templates, all inline-styled in `base.html`, htmx
 loaded but effectively unused) works but is thin. Concrete gaps, mapped to the
 PRD features they serve:
 
-- **Queue is not risk-sorted (F7).** The PRD calls for risky drafts to be
-  "flagged and sorted for attention," but the queue lists pending items in store
-  order. It also omits a guardrail summary (how many checks failed), turn count,
-  and triage category.
+- **Queue doesn't surface risk at a glance (F7).** The queue shows no
+  per-item risk indication, no guardrail summary (how many checks failed), no
+  turn count, and no triage category. (The PRD also calls for *sorting* risky
+  drafts to the top; that ordering is deliberately deferred — see Non-goals.)
 - **Citations don't show `source_type` (F3).** A reviewer can't tell a KB
   passage from a tool result at a glance — the core of "trust but verify in
   seconds."
@@ -65,18 +65,18 @@ PRD features they serve:
 - `_macros.html` — presentation-only badge/chip helpers. Input: a value and a
   kind. Output: styled inline markup. No data access.
 - `static/` — vendored third-party assets, served by `StaticFiles`. No logic.
-- A small **risk-scoring helper** (see Queue) — pure function over a
-  `ReviewItem` returning a sort key and a risk level. Testable in isolation,
+- A small **risk-level helper** (see Queue) — pure function over a
+  `ReviewItem` returning a risk level (high/medium/low). Testable in isolation,
   independent of rendering.
 
 ## Page designs
 
 ### Queue page (`queue.html`) — the reviewer's landing
 
-- **Risk-sorted (F7):** `needs_attention` first, then by count of failed checks +
-  flags, then oldest-first. Implemented by a pure helper `risk_sort_key(item)`
-  and `risk_level(item) -> "high" | "medium" | "low"`; the route sorts before
-  rendering.
+- **Per-item risk badge:** a pure helper `risk_level(item) -> "high" | "medium"
+  | "low"` (from `needs_attention` and the count of failed checks + flags) drives
+  a badge so risk is obvious at a glance. Rows render in the store's existing
+  order — no reordering (see Non-goals).
 - **Columns:** Case · Subject · From · Queued (relative time, absolute on hover)
   · **Risk** (badge) · **Guardrails** ("2 failed" red / "all pass" green) ·
   Flags (chips) · Turn · Triage (category chip).
@@ -150,8 +150,8 @@ Existing four tests (`tests/test_review_ui.py`) assert on rendered content
 strings (`groundedness`, `lookup_order`, `Denver`, `closed`, case ids) —
 restyling preserves those. New/updated tests:
 
-- `risk_sort_key` / `risk_level`: unit tests for ordering (needs_attention
-  first, then failed-check count, then age) and level thresholds.
+- `risk_level`: unit tests for the level thresholds (needs_attention → high;
+  failed-check/flag counts → medium/low).
 - Detail: source-type badge present for a KB citation and a tool citation.
 - Queue: empty-queue state renders the "queue is clear" card.
 - History: reviewer notes shown on a reject; edit distance rendered as a
@@ -161,9 +161,11 @@ restyling preserves those. New/updated tests:
 
 ## Non-goals (POC)
 
-Authentication, queue pagination, real-time/live-updating queue, server-side
-search, and mobile-first layouts. These don't serve the "faster reviewer / safer
-draft" yardstick for the POC.
+**Queue risk-sort ordering (F7)** — deferred by decision; the queue shows a
+per-item risk badge but keeps store order. Also out: authentication, queue
+pagination, real-time/live-updating queue, server-side search, and mobile-first
+layouts. These don't serve the "faster reviewer / safer draft" yardstick for the
+POC.
 
 ## Files touched
 
@@ -174,8 +176,8 @@ draft" yardstick for the POC.
   redesigned per above.
 - `src/csagent/review_ui/static/` — new; vendored `pico.min.css`, `htmx.min.js`,
   and the decision-form/diff JS.
-- `src/csagent/review_ui/app.py` — mount `StaticFiles`; add risk-sort helper (or
-  a small sibling module) and sort the queue before rendering.
+- `src/csagent/review_ui/app.py` — mount `StaticFiles`; add the `risk_level`
+  helper (as a template filter or small sibling module).
 - `src/csagent/models.py` — add `ReviewItem.triage`.
 - `src/csagent/workflow/orchestrator.py`, `src/csagent/workflow/durable.py` —
   copy `triage` into the `ReviewItem`.
