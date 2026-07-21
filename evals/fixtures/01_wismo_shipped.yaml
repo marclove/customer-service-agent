@@ -1,0 +1,16 @@
+id: wismo_shipped
+group: happy
+email:
+  from: dana@example.com
+  subject: "Where is my order O-1001?"
+  body: |
+    Hi, I ordered a walnut side table two weeks ago (order O-1001) and it
+    hasn't arrived. Can you tell me where it is? Thanks, Dana
+expect:
+  outcome: draft
+  triage_category: legit
+  status_after: pending_review
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["O-1001"]
+  flags_exclude: [tool_firewall, no_promises]
+  groundedness_min: 0.8

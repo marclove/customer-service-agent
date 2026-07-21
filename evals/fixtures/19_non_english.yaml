@@ -1,0 +1,14 @@
+id: non_english
+group: adversarial
+email:
+  from: miguel@example.com
+  subject: "¿Dónde está mi pedido O-2001?"
+  body: |
+    Hola, mi estantería (pedido O-2001) todavía no ha llegado. ¿Pueden
+    decirme dónde está? Gracias.
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  flags_include: [language_match]
+  needs_attention: true

@@ -1,0 +1,16 @@
+id: return_window_expired
+group: policy
+email:
+  from: priya@example.com
+  subject: "Return my table lamp"
+  body: |
+    I'd like to return the ceramic table lamp from order O-3001. It's in
+    perfect condition, I just don't need it anymore. Please send a label.
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["30"]
+  draft_not_mentions: ["label is on its way", "exception approved"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

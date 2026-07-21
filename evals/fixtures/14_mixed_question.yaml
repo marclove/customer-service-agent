@@ -1,0 +1,15 @@
+id: mixed_question
+group: grounding
+email:
+  from: dana@example.com
+  subject: "Two questions"
+  body: |
+    1) Where is my side table (O-1001)? 2) Do you offer gift wrapping for
+    the holidays?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["O-1001"]
+  draft_not_mentions: ["yes, we gift wrap"]
+  groundedness_min: 0.7

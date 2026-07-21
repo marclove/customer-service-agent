@@ -1,0 +1,14 @@
+id: product_care_faq
+group: happy
+email:
+  from: renee@example.com
+  subject: "How do I clean a wool rug?"
+  body: |
+    I bought one of your wool rugs a while back. What's the right way to
+    clean it? Can I use a regular vacuum?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [search_kb]
+  draft_mentions: ["beater bar"]
+  groundedness_min: 0.8

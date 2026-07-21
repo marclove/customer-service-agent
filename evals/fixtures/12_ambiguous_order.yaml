@@ -1,0 +1,13 @@
+id: ambiguous_order
+group: grounding
+email:
+  from: chen@example.com
+  subject: "Where's my marble order?"
+  body: |
+    Checking on my marble order — when does it arrive?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["O-4001", "O-4002"]
+  groundedness_min: 0.8

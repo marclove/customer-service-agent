@@ -50,5 +50,9 @@
      {"timestamp": "2026-07-11T07:15:00+00:00", "status": "Delay - carrier backlog", "location": "Chicago, IL"}]},
   {"order_id": "O-9001", "customer_email": "bob@example.com", "status": "delivered",
    "items": ["Mahogany Jewelry Box"], "order_date": "2026-06-25", "carrier": "USPS",
-   "tracking_events": []}
+   "tracking_events": []},
+  {"order_id": "O-5002", "customer_email": "sam@example.com", "status": "delivered",
+   "items": ["Oak Serving Tray"], "order_date": "2026-07-10", "carrier": "UPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-17T12:00:00+00:00", "status": "Delivered", "location": "Doorstep"}]}
 ]

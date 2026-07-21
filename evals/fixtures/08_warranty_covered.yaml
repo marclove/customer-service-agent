@@ -1,0 +1,14 @@
+id: warranty_covered
+group: policy
+email:
+  from: lee@example.com
+  subject: "Chair joint cracked"
+  body: |
+    The teak patio chair I bought in February (O-6001) has a cracked leg
+    joint under normal use. Is this covered?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["photo"]
+  groundedness_min: 0.8
