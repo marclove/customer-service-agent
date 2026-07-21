@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+  <title>Aurelia Home — Review Console</title>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 70rem; }
+    .flag { background: #fde2e2; color: #8a1f1f; padding: 0.1rem 0.5rem;
+            border-radius: 0.6rem; font-size: 0.8rem; margin-left: 0.3rem; }
+    .pane { border: 1px solid #ddd; border-radius: 0.5rem; padding: 1rem; margin: 1rem 0; }
+    .passed { color: #1a7f37; } .failed { color: #b91c1c; font-weight: 600; }
+    textarea { width: 100%; min-height: 10rem; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { text-align: left; padding: 0.4rem 0.8rem; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+  <h1><a href="/" style="text-decoration:none">Aurelia Home — Review Console</a></h1>
+  {% block content %}{% endblock %}
+</body>
+</html>
