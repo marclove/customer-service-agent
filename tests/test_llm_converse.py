@@ -28,6 +28,33 @@ def test_parse_json_reply_bare_string_raises():
         _parse_json_reply('"just a string"')
 
 
+def test_parse_json_reply_fenced_with_trailing_prose():
+    # Real Anthropic replies sometimes fence the JSON and then explain it in
+    # prose. The closing ``` is no longer at end-of-string, so outer-fence
+    # stripping alone leaves invalid JSON — we must extract the embedded object.
+    reply = (
+        '```json\n{\n  "score": 0,\n  "unsupported_claims": ["the 30-day claim"]\n}\n```\n\n'
+        'The draft asserts a delivery-based window the evidence does not support.'
+    )
+    assert _parse_json_reply(reply) == {"score": 0, "unsupported_claims": ["the 30-day claim"]}
+
+
+def test_parse_json_reply_prose_before_object():
+    assert _parse_json_reply('Here is my verdict: {"score": 1, "issues": []}') == {
+        "score": 1,
+        "issues": [],
+    }
+
+
+def test_parse_json_reply_object_with_nested_braces_and_string_braces():
+    reply = '{"score": 1, "note": "contains a } brace", "meta": {"ok": true}} trailing junk'
+    assert _parse_json_reply(reply) == {
+        "score": 1,
+        "note": "contains a } brace",
+        "meta": {"ok": True},
+    }
+
+
 @pytest.mark.live
 def test_converse_live_roundtrip():
     out = converse("Reply with exactly the word: pong")
