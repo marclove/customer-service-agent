@@ -55,3 +55,30 @@ class Order(BaseModel):
     order_date: str
     carrier: str | None = None
     tracking_events: list[TrackingEvent] = Field(default_factory=list)
+
+
+class Citation(BaseModel):
+    marker: str                       # e.g. "[1]"
+    source_type: Literal["kb", "tool"]
+    source_id: str                    # chunk_id or "{tool}:{call_index}"
+    snippet: str
+
+
+class GuardrailCheckResult(BaseModel):
+    name: str
+    passed: bool
+    score: float | None = None
+    details: str = ""
+
+
+class GuardrailReport(BaseModel):
+    results: list[GuardrailCheckResult] = Field(default_factory=list)
+    needs_attention: bool = False
+
+
+class AgentResult(BaseModel):
+    outcome: Literal["draft", "escalate"]
+    draft_body: str | None = None
+    citations: list[Citation] = Field(default_factory=list)
+    guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
+    tool_trace: list[dict] = Field(default_factory=list)
