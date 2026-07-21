@@ -44,3 +44,38 @@ async def test_seed_queues_draft_with_scripted_source(deps):
     assert rows[0]["ok"] is True
     assert rows[0]["expected"] == ["draft"]
     assert deps.reviews.get(rows[0]["case_id"]) is not None
+
+
+def test_format_summary_marks_expected_and_mismatch():
+    from scripts.seed_review_queue import format_summary
+
+    rows = [
+        {"fixture": "a.eml", "case_id": "C-1", "outcome": "draft",
+         "status": "pending_review", "flags": [], "expected": ["draft"], "ok": True},
+        {"fixture": "b.eml", "case_id": "C-2", "outcome": "draft",
+         "status": "pending_review", "flags": ["groundedness"], "expected": ["escalate"], "ok": False},
+        {"fixture": "c.eml", "error": "boom", "ok": False},
+    ]
+    out = format_summary(rows)
+    assert "a.eml" in out and "b.eml" in out and "c.eml" in out
+    assert "1/3 as expected" in out   # only row a is ok
+    assert "boom" in out              # error surfaced
+    assert "groundedness" in out      # flags surfaced
+
+
+async def test_purge_empties_cases_and_reviews_only(deps):
+    from scripts.seed_review_queue import _purge
+    from tests.test_review_queue import queue_one
+
+    case, _ = await queue_one(deps)
+    assert deps.cases.get(case.case_id) is not None
+    assert deps.reviews.get(case.case_id) is not None
+
+    deleted = _purge(deps.cfg)
+
+    assert deps.cases.get(case.case_id) is None
+    assert deps.reviews.get(case.case_id) is None
+    assert deleted["cs-cases"] >= 1 and deleted["cs-review-items"] >= 1
+    # fixtures untouched
+    assert deps.orders.get("O-1001") is not None
+    assert deps.customers.get("dana@example.com") is not None

@@ -17,9 +17,13 @@ Requires: LocalStack up on :4566, ANTHROPIC_API_KEY set, orders/customers
 seeded (csagent.stores.fixtures.seed_all).
 """
 
+import argparse
+import asyncio
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from csagent.config import Config, aws_client
 from csagent.deps import Deps
 from csagent.ingress.simulator import send_email_fixture
 from csagent.workflow.orchestrator import process_inbound
@@ -86,3 +90,69 @@ async def seed(
         except Exception as exc:  # noqa: BLE001 - report and continue; one failure must not abort the batch
             results.append({"fixture": name, "error": str(exc), "ok": False})
     return results
+
+
+# The two tables the smoke run writes to, both keyed by a single `case_id`
+# (String). Purge targets ONLY these — never the seeded orders/customers.
+_PURGE_TABLES = ("cs-review-items", "cs-cases")
+
+
+def _purge(cfg: Config) -> dict[str, int]:
+    """Delete every row from the case and review-item tables (the smoke run's
+    output), leaving orders/customers untouched. Returns a per-table deleted
+    count. Used by ``--reset`` so re-running yields a clean queue."""
+    ddb = aws_client("dynamodb", cfg)
+    deleted: dict[str, int] = {}
+    for table in _PURGE_TABLES:
+        count = 0
+        paginator = ddb.get_paginator("scan")
+        for page in paginator.paginate(TableName=table, ProjectionExpression="case_id"):
+            for item in page["Items"]:
+                ddb.delete_item(TableName=table, Key={"case_id": item["case_id"]})
+                count += 1
+        deleted[table] = count
+    return deleted
+
+
+def format_summary(rows: list[dict]) -> str:
+    """Render the per-scenario self-check as aligned text: fixture -> outcome
+    vs expected with an ok/mismatch marker (and flags or error), plus a final
+    ``N/total as expected`` tally."""
+    lines = []
+    for r in rows:
+        mark = "ok " if r.get("ok") else "!! "
+        if "error" in r:
+            lines.append(f"{mark}{r['fixture']:<24} ERROR: {r['error']}")
+            continue
+        flags = f"  flags={r['flags']}" if r["flags"] else ""
+        lines.append(
+            f"{mark}{r['fixture']:<24} outcome={r['outcome']:<9} "
+            f"expected={'/'.join(r['expected'])}  case={r['case_id']}{flags}")
+    ok_count = sum(1 for r in rows if r.get("ok"))
+    lines.append(f"\n{ok_count}/{len(rows)} as expected")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    """CLI entry: optionally purge the queue, run the smoke set against the real
+    pipeline, print the self-check summary, and exit non-zero if any scenario
+    errored (a genuine stack failure). An unexpected-but-successful outcome is
+    reported but does not fail the exit code — real-LLM path choices can vary."""
+    parser = argparse.ArgumentParser(description="Seed the review queue for a local full-stack smoke check.")
+    parser.add_argument("--reset", action="store_true",
+                        help="purge cases + review items before seeding (clean queue)")
+    args = parser.parse_args()
+
+    deps = Deps.default()
+    if args.reset:
+        deleted = _purge(deps.cfg)
+        print(f"reset: deleted {deleted}")
+
+    rows = asyncio.run(seed(deps))
+    print(format_summary(rows))
+    if any("error" in r for r in rows):
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
