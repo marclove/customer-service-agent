@@ -67,7 +67,8 @@ def step_queue(case: Case, result: AgentResult, deps: Deps) -> ReviewItem:
     item = ReviewItem(
         case_id=case.case_id, draft_body=result.draft_body or "",
         citations=result.citations, guardrail_report=result.guardrail_report,
-        tool_trace=result.tool_trace, flags=derive_flags(result),
+        tool_trace=result.tool_trace, triage=result.triage,
+        flags=derive_flags(result),
         callback_token=uuid.uuid4().hex,
     )
     deps.reviews.put(item)

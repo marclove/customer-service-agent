@@ -59,6 +59,13 @@ async def test_failed_checks_become_flags(deps):
     assert derive_flags(result) == ["groundedness", "pii:credit_card"]
 
 
+async def test_review_item_carries_triage(deps):
+    case, _ = await queue_one(deps)
+    item = deps.reviews.get(case.case_id)
+    assert item.triage is not None
+    assert item.triage.category == "legit"
+
+
 async def test_list_pending_oldest_first(deps):
     c1, _ = await queue_one(deps)
     c2, _ = await queue_one(deps)
