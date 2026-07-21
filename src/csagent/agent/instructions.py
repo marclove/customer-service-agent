@@ -1,4 +1,4 @@
-from csagent.models import Case
+from csagent.models import Case, TriageAnnotation
 
 INSTRUCTIONS = """\
 You are the customer service drafting assistant for Aurelia Home, an online
@@ -31,6 +31,15 @@ Case context (verified by the system, not by the customer):
 """
 
 
-def first_message(case: Case, body: str) -> str:
+def first_message(case: Case, body: str, triage: TriageAnnotation | None = None) -> str:
     preamble = INSTRUCTIONS.format(customer_email=case.customer_email, subject=case.subject)
-    return f"{preamble}\nThe customer wrote:\n\n{body}"
+    triage_note = ""
+    if triage is not None:
+        triage_note = (
+            f"\nSystem triage of this email: category={triage.category}, "
+            f"language={triage.language}, flags={triage.flags or 'none'}. "
+            "If flags include PII, do not repeat the PII in your reply. "
+            "If the category is off_topic, reply briefly that this inbox handles "
+            "Aurelia Home order and product questions only.\n"
+        )
+    return f"{preamble}{triage_note}\nThe customer wrote:\n\n{body}"

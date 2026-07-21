@@ -18,7 +18,8 @@ from csagent.deps import Deps
 from csagent.guardrails.judge import judge_groundedness, judge_tone
 from csagent.guardrails.output_rules import run_output_rules
 from csagent.guardrails.report import assemble_report
-from csagent.models import AgentResult, Case, Citation
+from csagent.guardrails.triage import HARD_FAIL, classify_email
+from csagent.models import AgentResult, Case, Citation, TriageAnnotation
 
 
 def session_log_path(cfg: Config, case_id: str) -> Path:
@@ -84,13 +85,21 @@ def extract_last_text(runner: SessionRunner) -> str:
     return "\n".join(p.get("text", "") for p in parts if p.get("kind") == "text").strip()
 
 
-async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None) -> AgentResult:
+async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None,
+                         triage_fn=None) -> AgentResult:
+    triage: TriageAnnotation | None = None
+    if case.turn_count == 0:
+        do_triage = triage_fn or (lambda s, b: classify_email(s, b, deps.cfg))
+        triage = do_triage(case.subject, message)
+        if triage.category in HARD_FAIL:
+            return AgentResult(outcome="escalate", triage=triage)
+
     trace: list[dict] = []
     evidence: list[Citation] = []
     router = _build_router(case, deps, trace, evidence, llm_source)
     runner, log = load_or_create_runner(case, router, deps.cfg)
 
-    text = first_message(case, message) if case.turn_count == 0 else message
+    text = first_message(case, message, triage) if case.turn_count == 0 else message
     events = await run_turn(runner, router, [], "LlmResponse", user_message(text))
     for pair in to_pairs(events):
         log.append(pair)
@@ -99,7 +108,8 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, 
     draft = extract_last_text(runner)
     citations = extract_citations(draft, evidence)
     judge = judge_fn or (lambda d, ev: [judge_groundedness(d, ev, deps.cfg), judge_tone(d, deps.cfg)])
-    rule_results = run_output_rules(draft, citations, inquiry_language=None)  # F5 threads triage language
+    rule_results = run_output_rules(draft, citations,
+                                    inquiry_language=triage.language if triage else None)
     report = assemble_report(rule_results + judge(draft, evidence))
     return AgentResult(outcome="draft", draft_body=draft, citations=citations,
-                       guardrail_report=report, tool_trace=trace)
+                       guardrail_report=report, tool_trace=trace, triage=triage)
