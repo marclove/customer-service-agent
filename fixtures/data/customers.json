@@ -1,0 +1,12 @@
+[
+  {"email": "dana@example.com", "name": "Dana Whitfield"},
+  {"email": "miguel@example.com", "name": "Miguel Ortega"},
+  {"email": "priya@example.com", "name": "Priya Raman"},
+  {"email": "chen@example.com", "name": "Chen Zhao"},
+  {"email": "sam@example.com", "name": "Sam Kowalski"},
+  {"email": "lee@example.com", "name": "Lee Nakamura"},
+  {"email": "amara@example.com", "name": "Amara Diallo"},
+  {"email": "jo@example.com", "name": "Jo Berg"},
+  {"email": "renee@example.com", "name": "Renee Fontaine"},
+  {"email": "bob@example.com", "name": "Bob Tanner"}
+]

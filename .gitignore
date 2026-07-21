@@ -221,3 +221,5 @@ __marimo__/
 
 sessions/
 data/
+!fixtures/data/
+!fixtures/data/**

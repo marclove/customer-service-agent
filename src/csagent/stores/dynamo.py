@@ -1,5 +1,5 @@
 from csagent.config import Config, aws_client
-from csagent.models import Case, CaseStatus, now_iso
+from csagent.models import Case, CaseStatus, Customer, Order, now_iso
 
 
 class CaseStore:
@@ -40,3 +40,47 @@ class CaseStore:
         case.updated_at = now_iso()
         self.put(case)
         return case.turn_count
+
+
+class CustomerStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, customer: Customer) -> None:
+        self._ddb.put_item(
+            TableName="cs-customers",
+            Item={"email": {"S": customer.email}, "data": {"S": customer.model_dump_json()}},
+        )
+
+    def get(self, email: str) -> Customer | None:
+        resp = self._ddb.get_item(TableName="cs-customers", Key={"email": {"S": email}})
+        return Customer.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+
+class OrderStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, order: Order) -> None:
+        self._ddb.put_item(
+            TableName="cs-orders",
+            Item={
+                "order_id": {"S": order.order_id},
+                "customer_email": {"S": order.customer_email},
+                "data": {"S": order.model_dump_json()},
+            },
+        )
+
+    def get(self, order_id: str) -> Order | None:
+        resp = self._ddb.get_item(TableName="cs-orders", Key={"order_id": {"S": order_id}})
+        return Order.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+    def list_for_customer(self, email: str) -> list[Order]:
+        resp = self._ddb.scan(
+            TableName="cs-orders",
+            FilterExpression="customer_email = :e",
+            ExpressionAttributeValues={":e": {"S": email}},
+        )
+        return [Order.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]

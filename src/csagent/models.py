@@ -27,3 +27,31 @@ class Case(BaseModel):
     trace_context: dict[str, str] = Field(default_factory=dict)
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
+
+
+OrderStatus = Literal[
+    "processing", "shipped", "delayed", "delivered",
+    "return_window_expired", "return_in_progress", "refunded",
+]
+
+
+class Customer(BaseModel):
+    email: str
+    name: str
+    created_at: str = Field(default_factory=now_iso)
+
+
+class TrackingEvent(BaseModel):
+    timestamp: str
+    status: str
+    location: str = ""
+
+
+class Order(BaseModel):
+    order_id: str
+    customer_email: str
+    status: OrderStatus
+    items: list[str]
+    order_date: str
+    carrier: str | None = None
+    tracking_events: list[TrackingEvent] = Field(default_factory=list)
