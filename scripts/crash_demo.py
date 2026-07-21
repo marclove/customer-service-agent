@@ -16,9 +16,17 @@ demonstrates durability and needs no live Bedrock. Set CRASH_DEMO_BEDROCK=1 to
 attempt the real Bedrock chat model instead (will fail without model access).
 """
 
-import json
-import os
 import sys
+import pathlib
+_REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_REPO_ROOT))
+# The demo reads fixtures via relative paths (e.g. fixtures/emails/...), so make
+# the script cwd-independent by running from the repo root regardless of the
+# caller's working directory.
+import os
+os.chdir(_REPO_ROOT)
+
+import json
 import tempfile
 import time
 

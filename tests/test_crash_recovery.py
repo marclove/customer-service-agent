@@ -54,6 +54,7 @@ from csagent.agent.session import (
 from csagent.agent.tools import build_tool_source
 from csagent.config import aws_client
 from csagent.guardrails.tool_args import ToolArgCheck
+from csagent.workflow import durable as durable_module
 from csagent.workflow.durable import (
     CALLBACK_LOOKUP_NAME,
     handle_email_workflow,
@@ -179,11 +180,30 @@ def _poll_complete(store, arn, timeout=30.0):
     return False
 
 
-async def test_workflow_resumes_after_simulated_crash(deps, tmp_path):
+async def test_workflow_resumes_after_simulated_crash(deps, tmp_path, monkeypatch):
     """Kill the workflow at the wait-for-callback checkpoint, rebuild a fresh
     executor against the same persistent store (process crash+restart), resume,
     approve — exactly one ReviewItem and one archived send must exist."""
     from csagent.ingress.simulator import send_email_fixture
+
+    # Exactly-once proof for the queue step: `cs-review-items` is keyed by
+    # case_id, so a bugged re-queue on resume would OVERWRITE the row (not add
+    # one) and the `Count == 1` scan below would stay green even with a real
+    # double-queue bug. Wrap the actual `step_queue` body referenced by
+    # `queue_activity` (durable.py resolves the name at call time from its own
+    # module globals, so patching it here is visible to the workflow) so we
+    # count real invocations of the queueing step across BOTH processes
+    # (pre-crash run + post-crash resume). This is the genuine no-double-queue
+    # proof; if the durable SDK ever re-executed a checkpointed step body on
+    # resume, this counter -- unlike the row-count scan -- would catch it.
+    queue_step_calls: list[str] = []
+    original_step_queue = durable_module.step_queue
+
+    def counting_step_queue(case, result, deps_):
+        queue_step_calls.append(case.case_id)
+        return original_step_queue(case, result, deps_)
+
+    monkeypatch.setattr(durable_module, "step_queue", counting_step_queue)
 
     key = send_email_fixture("fixtures/emails/wismo_shipped.eml")
     llm = ScriptedLlmSource(script=[
@@ -229,8 +249,13 @@ async def test_workflow_resumes_after_simulated_crash(deps, tmp_path):
     case = deps.cases.get(case_id)
     assert case is not None and case.status == "closed"
 
-    # (2) exactly ONE ReviewItem for the case (the table is keyed by case_id;
-    #     a re-run on resume would overwrite, never duplicate — confirm one row).
+    # (2) sanity check only: one ReviewItem row exists for the case. NOTE this
+    #     does NOT by itself prove single-execution of the queue step -- the
+    #     table is keyed by case_id, so a bugged re-queue on resume would
+    #     OVERWRITE this row (not add a second one) and `Count == 1` would
+    #     stay green regardless. The real exactly-once proof is the
+    #     `queue_step_calls` counter asserted below, which counts actual
+    #     invocations of the queueing step body across the crash+resume.
     ddb = deps.reviews._ddb
     scan = ddb.scan(TableName="cs-review-items",
                     FilterExpression="case_id = :c",
@@ -238,6 +263,16 @@ async def test_workflow_resumes_after_simulated_crash(deps, tmp_path):
     assert scan["Count"] == 1
     review = deps.reviews.get(case_id)
     assert review is not None and review.decision == "approve"
+
+    # (2b) REAL exactly-once proof: the queue step's body ran exactly once
+    #      across the entire run -- process 1 (pre-crash) plus process 2
+    #      (post-crash resume) combined -- so the durable SDK's "skip
+    #      already-checkpointed step bodies on replay" guarantee actually held
+    #      and the reviewer was never re-queued a duplicate draft.
+    assert queue_step_calls == [case_id], (
+        f"expected the queue step to run exactly once for {case_id}, "
+        f"got {len(queue_step_calls)} calls: {queue_step_calls}"
+    )
 
     # (3) exactly ONE archived outbound object under outbound/{case_id}/ — the
     #     send ran exactly once across the crash (no double-send).
