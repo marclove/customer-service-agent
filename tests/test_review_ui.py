@@ -45,6 +45,25 @@ async def test_detail_shows_three_panes(client):
     assert "lookup_order" in page              # tool trace
 
 
+async def test_detail_shows_source_badges_and_meta(client):
+    tc, deps = client
+    case, _ = await queue_one(deps)
+    page = tc.get(f"/case/{case.case_id}").text
+    assert "badge-tool" in page or "badge-kb" in page   # citation source badge
+    assert "order_id=O-1001" in page                    # formatted tool args
+    assert "pending_review" in page                     # status in meta row
+
+
+async def test_detail_decision_form_has_reveal_and_diff_hooks(client):
+    tc, deps = client
+    case, _ = await queue_one(deps)
+    page = tc.get(f"/case/{case.case_id}").text
+    assert 'data-field="edit"' in page
+    assert 'data-field="reject"' in page
+    assert "data-draft=" in page
+    assert "/static/decision.js" in page
+
+
 async def test_post_decision_approves_and_redirects(client):
     tc, deps = client
     case, _ = await queue_one(deps)
