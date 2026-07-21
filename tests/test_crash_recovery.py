@@ -56,10 +56,10 @@ from csagent.config import aws_client
 from csagent.guardrails.tool_args import ToolArgCheck
 from csagent.workflow import durable as durable_module
 from csagent.workflow.durable import (
-    CALLBACK_LOOKUP_NAME,
     handle_email_workflow,
     set_activity_deps,
 )
+from csagent.workflow.orchestrator import step_ingest
 from tests.support import ScriptedLlmSource, text_part, tool_call_part
 from tests.test_agent_turn import fake_judge, make_case, triage_stub
 from tests.test_review_queue import deps, legit
@@ -148,7 +148,7 @@ def _poll_pending_callback(executor, arn, timeout=30.0):
     while time.time() < deadline:
         try:
             history = executor.get_execution_history(arn)
-            cb = _get_callback_id_from_events(history.events, name=CALLBACK_LOOKUP_NAME)
+            cb = _get_callback_id_from_events(history.events, name=None)
         except Exception:
             cb = None
         if cb:
@@ -212,8 +212,11 @@ async def test_workflow_resumes_after_simulated_crash(deps, tmp_path, monkeypatc
     ])
     set_activity_deps(deps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
 
+    # Ingest happens OUTSIDE the durable workflow (I1); the workflow takes the
+    # already-created case_id as input.
+    ingested = step_ingest(key, deps)
     storage_dir = str(tmp_path / "durable-store")
-    payload = json.dumps({"raw_email_key": key})
+    payload = json.dumps({"case_id": ingested.case_id})
 
     # --- Process 1: run until suspended on the reviewer callback, then crash. --
     store_a = FileSystemExecutionStore.create(storage_dir)
@@ -232,7 +235,7 @@ async def test_workflow_resumes_after_simulated_crash(deps, tmp_path, monkeypatc
     store_b = FileSystemExecutionStore.create(storage_dir)
     scheduler_b, executor_b = _build_stack(store_b, handle_email_workflow)
     history = executor_b.get_execution_history(arn)
-    callback_id = _get_callback_id_from_events(history.events, name=CALLBACK_LOOKUP_NAME)
+    callback_id = _get_callback_id_from_events(history.events, name=None)
     assert callback_id, "pending callback not recoverable from the persisted store"
 
     executor_b.send_callback_success(

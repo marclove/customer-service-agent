@@ -8,6 +8,7 @@ from fastapi.templating import Jinja2Templates
 from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.parser import parse_email
+from csagent.workflow.durable import resume_case
 from csagent.workflow.orchestrator import process_decision
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -53,9 +54,22 @@ def create_app(deps: Deps | None = None) -> FastAPI:
     @app.post("/case/{case_id}/decision")
     async def decide(case_id: str, decision: str = Form(...), edited_body: str = Form(""),
                      notes: str = Form(""), callback_token: str = Form(...)):
-        await process_decision(case_id, decision, deps,
-                               edited_body=edited_body or None, notes=notes or None,
-                               callback_token=callback_token)
+        case = deps.cases.get(case_id)
+        if case is not None and case.durable_arn:
+            # Durable case: resolve the workflow's wait_for_callback (the local
+            # analogue of a SendTaskSuccess call). The workflow's decide step runs
+            # process_decision itself, so we must NOT also call it here.
+            await resume_case(
+                case_id,
+                {"decision": decision, "edited_body": edited_body or None,
+                 "notes": notes or None},
+                deps,
+            )
+        else:
+            # Non-durable path (eval harness / interactive orchestrator demo).
+            await process_decision(case_id, decision, deps,
+                                   edited_body=edited_body or None, notes=notes or None,
+                                   callback_token=callback_token)
         return RedirectResponse("/", status_code=303)
 
     return app

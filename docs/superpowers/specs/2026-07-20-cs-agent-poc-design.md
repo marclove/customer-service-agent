@@ -456,42 +456,50 @@ statuses, phrasings, and multi-question emails).
 
 ---
 
-## 15. Known integration gaps (durable path composition)
+## 15. Durable path composition
 
-These are real seams identified in the final whole-branch review, recorded
-here so the POC is not misrepresented as one fully-integrated durable
-system. All three are accepted POC gaps with production follow-up, not
-regressions to fix before demo.
+The final whole-branch review identified three seams (I1–I3) where the durable
+workflow did not fully compose with the review UI, redraft loop, and
+observability. I1 and I3 are now resolved; I2 is partially addressed with a
+scoped follow-up.
 
-**I1 — Two orchestration paths, not yet unified.** The interactive/eval flow
-drives the async orchestrator directly: the review UI
-(`src/csagent/review_ui/app.py`) POSTs decisions straight to
-`process_decision(...)`, which sends inline. The durable wrapper
-(`src/csagent/workflow/durable.py` `handle_email_workflow`) instead suspends
-on `context.wait_for_callback` and is demonstrated separately (crash-recovery
-test + `scripts/crash_demo.py`). Nothing bridges a UI POST to
-`runner.send_callback_success`, so the spec §8 "UI resolves the durable wait
-via callback_token" is not wired end-to-end; `ReviewItem.callback_token` is a
-plain uuid in the orchestrator path and only becomes the SDK callback-id in
-the durable path. For this POC the two are separate demonstrations;
-unifying them (UI resolves the durable callback) is production follow-up.
+**I1 — UI resolves the durable wait (RESOLVED).** The review UI now drives the
+durable execution as its headline path, modelled on production. Ingest runs in
+an **idempotent ingestion point outside the durable workflow**
+(`src/csagent/workflow/ingestion.py`) — the SQS-triggered-Lambda analogue: the
+control-path notification carries `{bucket, key, message_id}`, and
+`ingest_case` claims the SES `message_id` via a conditional DynamoDB write
+(`ProcessedMessageStore`, table `cs-processed-messages`) before fetching the S3
+object, so at-least-once redeliveries are processed exactly once.
+`handle_inbound_notification` then starts a durable execution via
+`start_case`, which runs the agent turn, queues the draft, and suspends on
+`wait_for_callback`. Because the local testing SDK is in-process, cross-process
+resolution uses a **persistent per-case `FileSystemExecutionStore`**
+(`{cfg.durable_dir}/{case_id}`): `start_case` drives to the first review wait
+and records the execution ARN + store dir on the `Case`, then tears its stack
+down (state persists on disk); the review UI's decision POST
+(`src/csagent/review_ui/app.py`) routes durable cases (those with
+`case.durable_arn`) to `resume_case`, which rebuilds an executor against that
+store and calls `send_callback_success` — the local analogue of Step Functions
+`SendTaskSuccess`. The workflow's own `decide` step then runs `process_decision`
+(send/redraft). Non-durable cases (eval harness / interactive demo) fall back
+to `process_decision` unchanged. Proven end to end in `tests/test_durable_ui.py`.
 
-**I2 — Durable path emits no traces/metrics.** OTel `stage_span`s, the
-`case.trace_context` capture, and the `queued`/`decided` metrics live in
-`process_inbound`/`process_decision` (`src/csagent/workflow/orchestrator.py`).
-The durable activities call the bare `step_ingest`/`step_agent_turn`/
-`step_queue` functions (`durable.py`), bypassing those wrappers, so under
-durable execution no spans open, `trace_context` is never set, and no
-`queued` metric is written. The single-trace-per-case deliverable (spec §9)
-holds on the orchestrator path only. Follow-up: fold the span/metric helpers
-into the durable activities or route them through the wrapped functions.
+**I3 — Durable redraft drivable and tested (RESOLVED).** `resume_case` resolves
+the **latest active** callback (`_get_callback_id_from_events(events, name=None)`)
+rather than the first same-named one, so successive redraft waits each resolve
+correctly. `run_local` now drives via `start_case`/`resume_case` too, so the
+F8×F10 composition is exercised: `tests/test_durable_ui.py`'s
+`test_ui_durable_redraft_then_approve` rejects via the UI (durable redraft →
+suspends on the next wait), then approves via the UI → sent + closed.
 
-**I3 — Durable redraft loop untested/undrivable locally.**
-`handle_email_workflow` loops for redrafts, issuing a fresh
-`wait_for_callback` each time, but `run_local`'s `_pending_callback` resolves
-callbacks by name-scan (first matching `CallbackStarted`), so it can drive at
-most one decision; a durable reject→redraft would hang the local driver.
-Production (UI resolving by the bound callback id) would work, but the
-F8×F10 composition is not exercised by any test/demo. Follow-up: track
-resolved callbacks by occurrence in `_pending_callback` and add a durable
-reject→redraft→approve test.
+**I2 — Durable-path observability (PARTIAL, follow-up).** `decide_activity`
+calls `process_decision`, so the `decision`/`send`/`redraft` stage spans and the
+`decided` metric fire on the durable path, and `run_agent_turn` still passes
+`hooks=turn_hooks()` so LLM/tool spans emit. But the queued-side helpers
+(the `case`/`ingest`/`agent_turn`/`queue` stage spans, `trace_context` capture,
+and the `queued` metric) live in `process_inbound`, which the durable path
+bypasses — so a durable case's trace lacks its ingest→queue root and the
+`queued` metric row. Follow-up: emit those spans/metrics from the ingestion
+point + durable activities (or route them through a shared helper) so the
+single-trace-per-case deliverable holds on the durable path too.

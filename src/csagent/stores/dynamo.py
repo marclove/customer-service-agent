@@ -134,3 +134,35 @@ class ReviewItemStore:
         item.decided_at = now_iso()
         self.put(item)
         return item
+
+
+class ProcessedMessageStore:
+    """Idempotency-key store for inbound SES message IDs (I1 production model).
+
+    The ingestion point claims a message ID with a conditional write before doing
+    any further work; a duplicate delivery (SQS at-least-once) fails the condition
+    and is skipped, so each email is processed exactly once. Table keyed by
+    `message_id`.
+    """
+
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+        self._table = self._cfg.processed_messages_table
+
+    def claim(self, message_id: str) -> bool:
+        """Atomically claim `message_id`. Returns True if newly claimed (this
+        caller should process it), False if it was already claimed (duplicate)."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self._ddb.put_item(
+                TableName=self._table,
+                Item={"message_id": {"S": message_id}, "claimed_at": {"S": now_iso()}},
+                ConditionExpression="attribute_not_exists(message_id)",
+            )
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
