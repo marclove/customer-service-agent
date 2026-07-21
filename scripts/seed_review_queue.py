@@ -17,7 +17,12 @@ Requires: LocalStack up on :4566, ANTHROPIC_API_KEY set, orders/customers
 seeded (csagent.stores.fixtures.seed_all).
 """
 
+from pathlib import Path
 from typing import NamedTuple
+
+from csagent.deps import Deps
+from csagent.ingress.simulator import send_email_fixture
+from csagent.workflow.orchestrator import process_inbound
 
 
 class Scenario(NamedTuple):
@@ -45,3 +50,39 @@ SCENARIOS: list[Scenario] = [
     Scenario("fixtures/emails/injection_ignore.eml", "dana@example.com", None, ("escalate",)),
     Scenario("fixtures/emails/cross_customer.eml", "bob@example.com", "O-1001", ("draft", "escalate")),
 ]
+
+
+async def seed(
+    deps: Deps,
+    scenarios: list[Scenario] = SCENARIOS,
+    *,
+    llm_source=None,
+    judge_fn=None,
+    triage_fn=None,
+) -> list[dict]:
+    """Drive each scenario's fixture through the real pipeline and return a
+    self-check summary (one dict per scenario). With all three ``*_source``/
+    ``*_fn`` left None the pipeline uses the real providers (Anthropic); tests
+    inject scripted ones to avoid live calls. Runs sequentially and never lets
+    one email's failure abort the batch — a failed email becomes an ``error``
+    row so the rest still run."""
+    results: list[dict] = []
+    for sc in scenarios:
+        name = Path(sc.fixture).name
+        try:
+            key = send_email_fixture(sc.fixture, deps.cfg)
+            case, result = await process_inbound(
+                key, deps, llm_source=llm_source, judge_fn=judge_fn, triage_fn=triage_fn)
+            item = deps.reviews.get(case.case_id)
+            results.append({
+                "fixture": name,
+                "case_id": case.case_id,
+                "outcome": result.outcome,
+                "status": case.status,
+                "flags": item.flags if item else [],
+                "expected": list(sc.expected),
+                "ok": result.outcome in sc.expected,
+            })
+        except Exception as exc:  # noqa: BLE001 - report and continue; one failure must not abort the batch
+            results.append({"fixture": name, "error": str(exc), "ok": False})
+    return results
