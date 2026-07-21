@@ -32,6 +32,20 @@ def create_app(deps: Deps | None = None) -> FastAPI:
         return TEMPLATES.TemplateResponse(
             request, "detail.html", {"case": case, "item": item, "email": email})
 
+    @app.get("/history")
+    def history(request: Request):
+        import json as _json
+        rows = []
+        for case in deps.cases.list_terminal():
+            item = deps.reviews.get(case.case_id)
+            sent_body = None
+            if case.outbound_ref:
+                obj = aws_client("s3", deps.cfg).get_object(
+                    Bucket=deps.cfg.outbound_bucket, Key=case.outbound_ref)
+                sent_body = _json.loads(obj["Body"].read())["body"]
+            rows.append({"case": case, "item": item, "sent_body": sent_body})
+        return TEMPLATES.TemplateResponse(request, "history.html", {"rows": rows})
+
     @app.post("/case/{case_id}/decision")
     async def decide(case_id: str, decision: str = Form(...), edited_body: str = Form(""),
                      notes: str = Form(""), callback_token: str = Form(...)):

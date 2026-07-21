@@ -40,3 +40,14 @@ async def test_post_decision_approves_and_redirects(client):
                    follow_redirects=False)
     assert resp.status_code == 303
     assert deps.cases.get(case.case_id).status == "closed"
+
+
+async def test_history_shows_closed_case_with_sent_body(client):
+    tc, deps = client
+    case, result = await queue_one(deps)
+    from csagent.workflow.orchestrator import process_decision
+    await process_decision(case.case_id, "approve", deps)
+    page = tc.get("/history").text
+    assert case.case_id in page
+    assert "closed" in page
+    assert "Denver" in page          # sent body rendered

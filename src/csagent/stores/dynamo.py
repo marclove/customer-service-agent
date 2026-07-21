@@ -41,6 +41,16 @@ class CaseStore:
         self.put(case)
         return case.turn_count
 
+    def list_terminal(self) -> list[Case]:
+        resp = self._ddb.scan(
+            TableName=self._table,
+            FilterExpression="#s IN (:c, :m)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":c": {"S": "closed"}, ":m": {"S": "manual"}},
+        )
+        cases = [Case.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return sorted(cases, key=lambda c: c.updated_at, reverse=True)
+
 
 class CustomerStore:
     def __init__(self, cfg: Config | None = None):

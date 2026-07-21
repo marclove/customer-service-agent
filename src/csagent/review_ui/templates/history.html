@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Case history</h2>
+<p><a href="/">← back to queue</a></p>
+{% for row in rows %}
+<div class="pane">
+  <h3>{{ row.case.case_id }} — {{ row.case.subject }}
+    <span class="flag">{{ row.case.status }}</span></h3>
+  <p>Decision: {{ row.item.decision if row.item else "—" }}
+     {% if row.item and row.item.edit_distance is not none %}
+       · edit distance {{ row.item.edit_distance }}{% endif %}
+     · turns {{ row.case.turn_count }}</p>
+  {% if row.sent_body %}<pre style="white-space: pre-wrap">{{ row.sent_body }}</pre>{% endif %}
+</div>
+{% endfor %}
+{% endblock %}

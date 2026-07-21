@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Pending review ({{ items|length }})</h2>
+<p><a href="/history">Case history →</a></p>
 <table>
   <tr><th>Case</th><th>Subject</th><th>From</th><th>Queued</th><th>Flags</th></tr>
   {% for item in items %}
