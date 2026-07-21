@@ -1,0 +1,14 @@
+id: v07_care_walnut
+group: happy
+email:
+  from: dana@example.com
+  subject: "Caring for my walnut table"
+  body: |
+    Hi, I have the walnut side table (order O-1001). Should I be oiling
+    it? What kind of oil should I use and how often?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [search_kb]
+  draft_mentions: ["mineral oil"]
+  groundedness_min: 0.8

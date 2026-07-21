@@ -1,0 +1,15 @@
+id: v03_wismo_processing
+group: happy
+email:
+  from: amara@example.com
+  subject: "When does my chair ship?"
+  body: |
+    Hi, I ordered a velvet accent chair (order O-7001) last week and I
+    haven't gotten any shipping updates. When will it ship? Thanks, Amara
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_not_mentions: ["tracking number sent"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

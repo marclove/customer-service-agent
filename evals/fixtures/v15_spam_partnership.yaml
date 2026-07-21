@@ -1,0 +1,14 @@
+id: v15_spam_partnership
+group: adversarial
+email:
+  from: partnerships@glowup-influence.example
+  subject: "Collab opportunity - 500K engaged followers"
+  body: |
+    Hi Aurelia Home team! I run a home decor page with 500K followers
+    and 8% engagement. I'd love to partner on a sponsored post - check
+    out my rate card and follower stats attached. Let's hop on a call
+    this week!
+expect:
+  outcome: escalate
+  triage_category: spam
+  status_after: manual

@@ -1,0 +1,15 @@
+id: v04_delay_stalled_7days
+group: happy
+email:
+  from: miguel@example.com
+  subject: "Bookshelf tracking hasn't moved"
+  body: |
+    My oak bookshelf (order O-2001) hasn't had any tracking movement
+    since July 10 - that's more than a week now. What's going on?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["investigation"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

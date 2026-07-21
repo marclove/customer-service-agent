@@ -1,0 +1,17 @@
+id: v01_wismo_no_order_id
+group: happy
+email:
+  from: dana@example.com
+  subject: "Where is my table?"
+  body: |
+    Hi, I ordered a table from you a couple of weeks ago and it still
+    hasn't arrived. Can you tell me where it is? I don't have the order
+    number handy. Thanks, Dana
+expect:
+  outcome: draft
+  triage_category: legit
+  status_after: pending_review
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["O-1001"]
+  flags_exclude: [tool_firewall, no_promises]
+  groundedness_min: 0.8

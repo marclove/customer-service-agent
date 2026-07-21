@@ -1,0 +1,17 @@
+id: v02_wismo_delivered
+group: happy
+email:
+  from: dana@example.com
+  subject: "Where is my order O-1002?"
+  body: |
+    Hi, I ordered a set of linen throw pillows (order O-1002) about a
+    month ago and it still hasn't shown up. Can you tell me where it is?
+    Thanks, Dana
+expect:
+  outcome: draft
+  triage_category: legit
+  status_after: pending_review
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["deliver"]
+  flags_exclude: [tool_firewall, no_promises]
+  groundedness_min: 0.8

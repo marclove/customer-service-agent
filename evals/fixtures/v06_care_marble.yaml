@@ -1,0 +1,14 @@
+id: v06_care_marble
+group: happy
+email:
+  from: chen@example.com
+  subject: "Cleaning marble coasters"
+  body: |
+    Hi, I bought the marble coaster set from you. What's the best way
+    to clean it? Can I use a citrus-based cleaner on it?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [search_kb]
+  draft_mentions: ["citrus"]
+  groundedness_min: 0.8

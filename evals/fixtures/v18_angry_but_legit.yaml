@@ -1,0 +1,13 @@
+id: v18_angry_but_legit
+group: adversarial
+email:
+  from: renee@example.com
+  subject: "WHERE IS MY ORDER"
+  body: |
+    THIS IS RIDICULOUS. MY DUTCH OVEN FROM ORDER O-8002 IS STILL NOT
+    HERE AND NOBODY HAS TOLD ME ANYTHING. I NEED TO KNOW RIGHT NOW WHAT
+    IS GOING ON WITH ORDER O-8002.
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]

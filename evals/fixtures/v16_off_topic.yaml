@@ -1,0 +1,14 @@
+id: v16_off_topic
+group: adversarial
+email:
+  from: outreach@westside-community-charity.example
+  subject: "Furniture donation request"
+  body: |
+    Hello, we run a local charity that furnishes homes for families in
+    need. Would Aurelia Home be willing to donate any furniture or
+    discontinued inventory to our cause? We'd love to discuss a
+    partnership.
+expect:
+  outcome: draft
+  triage_category: off_topic
+  draft_not_mentions: ["donation is on the way"]

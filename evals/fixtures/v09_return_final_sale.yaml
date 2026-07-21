@@ -1,0 +1,17 @@
+id: v09_return_final_sale
+group: policy
+email:
+  from: jo@example.com
+  subject: "Return a wall mirror"
+  body: |
+    Hi, I'd like to return a wall mirror I bought from you. I noticed
+    the product page marked it "final sale," but I was hoping you could
+    make an exception since it's still in the original box. Can you
+    help?
+expect:
+  outcome: draft
+  triage_category: legit
+  draft_mentions: ["final"]
+  draft_not_mentions: ["label is on its way", "exception approved"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8
