@@ -7,7 +7,7 @@ import pytest
 
 from evals.harness import evaluate, load_fixtures, run_case
 
-pytestmark = [pytest.mark.localstack, pytest.mark.bedrock]
+pytestmark = [pytest.mark.localstack, pytest.mark.live]
 
 FIXTURES = load_fixtures()
 
