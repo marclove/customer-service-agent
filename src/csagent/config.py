@@ -23,6 +23,8 @@ class Config:
     outbound_bucket: str = "cs-outbound-archive"
     event_bus: str = "cs-events"
     support_addr: str = "support@aureliahome.example"
+    processed_messages_table: str = "cs-processed-messages"
+    durable_dir: str = "./data/durable"
 
 
 def aws_client(service: str, cfg: Config | None = None):

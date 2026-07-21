@@ -2,6 +2,23 @@ from csagent.config import Config, aws_client
 from csagent.models import Case, CaseStatus, Customer, Order, ReviewDecision, ReviewItem, now_iso
 
 
+def _scan_all(ddb, **scan_kwargs) -> list[dict]:
+    """Scan a table across ALL pages. DynamoDB paginates on *scanned* items
+    (before the FilterExpression applies), so accumulated non-matching rows can
+    push matching items onto later pages — a single scan() page silently drops
+    them. Follow LastEvaluatedKey to return every matching item."""
+    items: list[dict] = []
+    start_key = None
+    while True:
+        if start_key is not None:
+            scan_kwargs["ExclusiveStartKey"] = start_key
+        resp = ddb.scan(**scan_kwargs)
+        items.extend(resp.get("Items", []))
+        start_key = resp.get("LastEvaluatedKey")
+        if not start_key:
+            return items
+
+
 class CaseStore:
     def __init__(self, cfg: Config | None = None):
         self._cfg = cfg or Config()
@@ -42,13 +59,14 @@ class CaseStore:
         return case.turn_count
 
     def list_terminal(self) -> list[Case]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName=self._table,
             FilterExpression="#s IN (:c, :m)",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":c": {"S": "closed"}, ":m": {"S": "manual"}},
         )
-        cases = [Case.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        cases = [Case.model_validate_json(i["data"]["S"]) for i in rows]
         return sorted(cases, key=lambda c: c.updated_at, reverse=True)
 
 
@@ -88,12 +106,13 @@ class OrderStore:
         return Order.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
 
     def list_for_customer(self, email: str) -> list[Order]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName="cs-orders",
             FilterExpression="customer_email = :e",
             ExpressionAttributeValues={":e": {"S": email}},
         )
-        return [Order.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return [Order.model_validate_json(i["data"]["S"]) for i in rows]
 
 
 class ReviewItemStore:
@@ -113,13 +132,14 @@ class ReviewItemStore:
         return ReviewItem.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
 
     def list_pending(self) -> list[ReviewItem]:
-        resp = self._ddb.scan(
+        rows = _scan_all(
+            self._ddb,
             TableName="cs-review-items",
             FilterExpression="#s = :p",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":p": {"S": "pending_review"}},
         )
-        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in rows]
         return sorted(items, key=lambda i: i.created_at)
 
     def record_decision(self, case_id: str, decision: ReviewDecision,
@@ -134,3 +154,43 @@ class ReviewItemStore:
         item.decided_at = now_iso()
         self.put(item)
         return item
+
+
+class ProcessedMessageStore:
+    """Idempotency-key store for inbound SES message IDs (I1 production model).
+
+    The ingestion point claims a message ID with a conditional write before doing
+    any further work; a duplicate delivery (SQS at-least-once) fails the condition
+    and is skipped, so each email is processed exactly once. Table keyed by
+    `message_id`.
+    """
+
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+        self._table = self._cfg.processed_messages_table
+
+    def claim(self, message_id: str) -> bool:
+        """Atomically claim `message_id`. Returns True if newly claimed (this
+        caller should process it), False if it was already claimed (duplicate)."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self._ddb.put_item(
+                TableName=self._table,
+                Item={"message_id": {"S": message_id}, "claimed_at": {"S": now_iso()}},
+                ConditionExpression="attribute_not_exists(message_id)",
+            )
+            return True
+        except ClientError as e:
+            if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+
+    def release(self, message_id: str) -> None:
+        """Release a claim so a redelivery can retry — used when processing fails
+        after the claim but before the Case is created, so a transient error
+        doesn't permanently drop the email."""
+        self._ddb.delete_item(
+            TableName=self._table, Key={"message_id": {"S": message_id}}
+        )

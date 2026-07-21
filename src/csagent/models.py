@@ -28,6 +28,12 @@ class Case(BaseModel):
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
     outbound_ref: str | None = None
+    # Set when the case is handled by the durable workflow (F10/I1): the SDK
+    # execution ARN and the on-disk store dir the review UI rebuilds an executor
+    # against to resolve the human-review wait_for_callback. Both stay None on
+    # the non-durable orchestrator path (eval harness / interactive demo).
+    durable_arn: str | None = None
+    durable_store_dir: str | None = None
 
 
 OrderStatus = Literal[

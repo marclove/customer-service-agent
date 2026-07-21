@@ -2,7 +2,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from csagent.config import Config
-from csagent.stores.dynamo import CaseStore, CustomerStore, OrderStore, ReviewItemStore
+from csagent.stores.dynamo import (
+    CaseStore,
+    CustomerStore,
+    OrderStore,
+    ProcessedMessageStore,
+    ReviewItemStore,
+)
 
 
 @dataclass
@@ -13,6 +19,7 @@ class Deps:
     orders: OrderStore
     reviews: ReviewItemStore
     retriever: Any  # .search(query, k) -> list[RetrievedChunk]
+    processed: ProcessedMessageStore
 
     @classmethod
     def default(cls) -> "Deps":
@@ -27,4 +34,5 @@ class Deps:
             orders=OrderStore(cfg),
             reviews=ReviewItemStore(cfg),
             retriever=LocalVectorStore(cfg.vector_db_path, TitanEmbedder(cfg)),
+            processed=ProcessedMessageStore(cfg),
         )

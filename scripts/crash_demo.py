@@ -47,10 +47,10 @@ from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.simulator import send_email_fixture
 from csagent.workflow.durable import (
-    CALLBACK_LOOKUP_NAME,
     handle_email_workflow,
     set_activity_deps,
 )
+from csagent.workflow.orchestrator import step_ingest
 
 PAD = " Grounded padding for the length rule, deliberately dull."
 
@@ -117,8 +117,11 @@ def main() -> int:
     _log("EMAIL", f"inbound email staged at s3://{deps.cfg.raw_bucket}/{key}"
          if hasattr(deps.cfg, "raw_bucket") else f"inbound email staged: {key}")
 
+    # Ingest happens OUTSIDE the durable workflow (I1); the workflow takes the
+    # already-created case_id as input.
+    ingested = step_ingest(key, deps)
     storage_dir = tempfile.mkdtemp(prefix="crash-demo-store-")
-    payload = json.dumps({"raw_email_key": key})
+    payload = json.dumps({"case_id": ingested.case_id})
 
     # ---- RUN: drive the workflow to the reviewer wait-for-callback. ----------
     print()
@@ -139,7 +142,7 @@ def main() -> int:
     while time.time() < deadline:
         try:
             hist = executor_a.get_execution_history(arn)
-            cb_before = _get_callback_id_from_events(hist.events, name=CALLBACK_LOOKUP_NAME)
+            cb_before = _get_callback_id_from_events(hist.events, name=None)
         except Exception:
             cb_before = None
         if cb_before:
@@ -163,7 +166,7 @@ def main() -> int:
     store_b = FileSystemExecutionStore.create(storage_dir)
     scheduler_b, executor_b = _build_stack(store_b, handle_email_workflow)
     hist_b = executor_b.get_execution_history(arn)
-    callback_id = _get_callback_id_from_events(hist_b.events, name=CALLBACK_LOOKUP_NAME)
+    callback_id = _get_callback_id_from_events(hist_b.events, name=None)
     if not callback_id:
         _log("RESUME", "FAIL: pending callback not recoverable from persisted store")
         return 1

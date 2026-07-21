@@ -1,7 +1,13 @@
 from csagent.config import Config, aws_client
 
-TABLES = ["cs-cases", "cs-review-items", "cs-customers", "cs-orders"]
-KEY_ATTR = {"cs-cases": "case_id", "cs-review-items": "case_id", "cs-customers": "email", "cs-orders": "order_id"}
+TABLES = ["cs-cases", "cs-review-items", "cs-customers", "cs-orders", "cs-processed-messages"]
+KEY_ATTR = {
+    "cs-cases": "case_id",
+    "cs-review-items": "case_id",
+    "cs-customers": "email",
+    "cs-orders": "order_id",
+    "cs-processed-messages": "message_id",
+}
 
 
 def bootstrap_local(cfg: Config | None = None) -> None:
