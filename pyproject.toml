@@ -38,8 +38,8 @@ packages = ["src/csagent"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests", "evals"]
-addopts = "-m 'not bedrock'"
+addopts = "-m 'not live'"
 markers = [
     "localstack: requires LocalStack running on :4566",
-    "bedrock: calls real Bedrock in the dev AWS account",
+    "live: calls a real LLM provider (Anthropic API or Bedrock)",
 ]
