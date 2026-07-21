@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from gamelan import (
+    Approve,
     Connection,
     JsonlEventLog,
     OutboundCheckEntry,
@@ -76,10 +77,10 @@ def load_or_create_runner(case: Case, router: Router, cfg: Config, outbound_chec
     resumes with prior-turn state (F8 redraft, F10 crash-recovery).
 
     ``outbound_checks`` are baked into the kernel topology: a request type only
-    surfaces a ``CheckNeeded`` step if the topology marks its connection
-    ``has_check``. The same entries are passed to ``run_turn``, whose default
-    check callback looks them up by request type and auto-approves anything
-    unmatched (verified against gamelan 0.0.10)."""
+    surfaces a ``CheckNeeded`` step (and thus reaches the ``check`` callback) if
+    the topology marks its connection ``has_check``. Without threading the check
+    entry here, a plain ``check=`` callback on ``run_turn`` never fires for
+    ``ToolRequest`` (verified against gamelan 0.0.10)."""
     path = session_log_path(cfg, case.case_id)
     config = SessionConfig(router.topology(outbound_checks or None))
     if path.exists():
@@ -145,6 +146,18 @@ def make_dispatch(router: Router, tools):
     return dispatch
 
 
+def make_check(tool_check: ToolArgCheck):
+    """A ``run_turn`` check callback delegating ``ToolRequest`` to the tool
+    firewall and auto-approving everything else."""
+
+    async def check(event_tag: str, event_data: dict):
+        if event_tag == "ToolRequest":
+            return await tool_check.check(event_tag, event_data)
+        return Approve()
+
+    return check
+
+
 async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None,
                          triage_fn=None) -> AgentResult:
     triage: TriageAnnotation | None = None
@@ -166,7 +179,7 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, 
     text = first_message(case, message, triage) if case.turn_count == 0 else message
     dispatch = make_dispatch(router, tools)
     events = await run_turn(runner, router, outbound_checks, "LlmResponse", user_message(text),
-                            dispatch=dispatch, hooks=turn_hooks())
+                            dispatch=dispatch, check=make_check(tool_check), hooks=turn_hooks())
     for pair in to_pairs(events):
         log.append(pair)
 
