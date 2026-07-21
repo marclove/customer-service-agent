@@ -2,6 +2,7 @@ import pytest
 
 from csagent.deps import Deps
 from csagent.ingress.simulator import send_email_fixture
+from csagent.models import GuardrailCheckResult
 from csagent.workflow.orchestrator import process_inbound
 from tests.support import ScriptedLlmSource, text_part
 
@@ -12,10 +13,14 @@ def NullLlm():
     return ScriptedLlmSource(script=[[text_part("ok")]])
 
 
+def fake_judge(draft, evidence):
+    return GuardrailCheckResult(name="groundedness", passed=True, score=1.0)
+
+
 async def test_process_inbound_creates_case(localstack):
     key = send_email_fixture("fixtures/emails/wismo_shipped.eml")
     deps = Deps.default()
-    case, _result = await process_inbound(key, deps, llm_source=NullLlm())
+    case, _result = await process_inbound(key, deps, llm_source=NullLlm(), judge_fn=fake_judge)
     assert case.customer_email == "dana@example.com"
     assert case.subject == "Where is my order O-1001?"
     assert case.raw_email_ref == key

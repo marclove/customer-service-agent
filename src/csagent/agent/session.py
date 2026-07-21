@@ -10,10 +10,13 @@ from gamelan import (
     stdlib,
 )
 
+from csagent.agent.citations import extract_citations
 from csagent.agent.instructions import first_message
 from csagent.agent.tools import build_tool_source
 from csagent.config import Config
 from csagent.deps import Deps
+from csagent.guardrails.judge import judge_groundedness
+from csagent.guardrails.report import assemble_report
 from csagent.models import AgentResult, Case, Citation
 
 
@@ -80,7 +83,7 @@ def extract_last_text(runner: SessionRunner) -> str:
     return "\n".join(p.get("text", "") for p in parts if p.get("kind") == "text").strip()
 
 
-async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None) -> AgentResult:
+async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None) -> AgentResult:
     trace: list[dict] = []
     evidence: list[Citation] = []
     router = _build_router(case, deps, trace, evidence, llm_source)
@@ -93,4 +96,8 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None) 
 
     deps.cases.increment_turn(case.case_id)
     draft = extract_last_text(runner)
-    return AgentResult(outcome="draft", draft_body=draft, tool_trace=trace)
+    citations = extract_citations(draft, evidence)
+    judge = judge_fn or (lambda d, ev: judge_groundedness(d, ev, deps.cfg))
+    report = assemble_report([judge(draft, evidence)])
+    return AgentResult(outcome="draft", draft_body=draft, citations=citations,
+                       guardrail_report=report, tool_trace=trace)

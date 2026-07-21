@@ -21,3 +21,5 @@ async def test_wismo_draft_mentions_real_order_state(localstack, tmp_path):
     assert result.outcome == "draft"
     assert any(t["tool"] == "lookup_order" for t in result.tool_trace)
     assert "Denver" in result.draft_body or "transit" in result.draft_body.lower()
+    assert result.citations
+    assert result.guardrail_report.results[0].name == "groundedness"

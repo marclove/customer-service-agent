@@ -2,10 +2,15 @@ import pytest
 
 from csagent.deps import Deps
 from csagent.ingress.simulator import send_email_fixture
+from csagent.models import GuardrailCheckResult
 from csagent.workflow.orchestrator import process_inbound
 from tests.support import ScriptedLlmSource, text_part
 
 pytestmark = pytest.mark.localstack
+
+
+def fake_judge(draft, evidence):
+    return GuardrailCheckResult(name="groundedness", passed=True, score=1.0)
 
 
 async def test_process_inbound_runs_agent_and_returns_result(localstack, tmp_path):
@@ -15,7 +20,7 @@ async def test_process_inbound_runs_agent_and_returns_result(localstack, tmp_pat
     deps = Deps.default()
     deps.cfg.sessions_dir = str(tmp_path)
     llm = ScriptedLlmSource(script=[[text_part("Draft reply about O-1001.")]])
-    case, result = await process_inbound(key, deps, llm_source=llm)
+    case, result = await process_inbound(key, deps, llm_source=llm, judge_fn=fake_judge)
     assert result.outcome == "draft"
     assert "O-1001" in result.draft_body
     assert deps.cases.get(case.case_id).turn_count == 1
