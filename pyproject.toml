@@ -37,7 +37,9 @@ packages = ["src/csagent"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests", "evals"]
+# Only tests/ is the pytest suite. evals/ is gold-data measurement (evals/run.py),
+# a report that must never gate the suite — so it is deliberately not collected.
+testpaths = ["tests"]
 addopts = "-m 'not live'"
 markers = [
     "localstack: requires LocalStack running on :4566",

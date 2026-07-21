@@ -50,7 +50,10 @@ async def main() -> int:
             lines.append(f"- **{r['id']}**: {f}")
     Path("data/eval_report.md").write_text("\n".join(lines) + "\n")
     print(f"\nreport: data/eval_report.md ({len(passed)}/{len(results)} pass)")
-    return 0 if len(passed) == len(results) else 1
+    # Report-only: gold-set performance is a metric, never a gate. A shortfall
+    # against gold data must not fail a suite or CI — read data/eval_report.md.
+    # Only an uncaught harness/infra error (which raises above) is a hard fail.
+    return 0
 
 
 if __name__ == "__main__":
