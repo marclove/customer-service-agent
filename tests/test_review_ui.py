@@ -51,3 +51,10 @@ async def test_history_shows_closed_case_with_sent_body(client):
     assert case.case_id in page
     assert "closed" in page
     assert "Denver" in page          # sent body rendered
+
+
+def test_static_assets_served(client):
+    tc, _ = client
+    resp = tc.get("/static/pico.min.css")
+    assert resp.status_code == 200
+    assert len(resp.text) > 1000

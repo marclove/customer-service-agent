@@ -1,21 +1,25 @@
 <!doctype html>
-<html>
+<html lang="en" data-theme="light">
 <head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Aurelia Home — Review Console</title>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; max-width: 70rem; }
-    .flag { background: #fde2e2; color: #8a1f1f; padding: 0.1rem 0.5rem;
-            border-radius: 0.6rem; font-size: 0.8rem; margin-left: 0.3rem; }
-    .pane { border: 1px solid #ddd; border-radius: 0.5rem; padding: 1rem; margin: 1rem 0; }
-    .passed { color: #1a7f37; } .failed { color: #b91c1c; font-weight: 600; }
-    textarea { width: 100%; min-height: 10rem; }
-    table { border-collapse: collapse; width: 100%; }
-    td, th { text-align: left; padding: 0.4rem 0.8rem; border-bottom: 1px solid #eee; }
-  </style>
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/console.css">
+  <script src="/static/htmx.min.js" defer></script>
 </head>
 <body>
-  <h1><a href="/" style="text-decoration:none">Aurelia Home — Review Console</a></h1>
-  {% block content %}{% endblock %}
+  <header class="container">
+    <nav>
+      <ul><li><strong><a href="/">Aurelia Home — Review Console</a></strong></li></ul>
+      <ul>
+        <li><a href="/">Queue</a></li>
+        <li><a href="/history">History</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
 </body>
 </html>

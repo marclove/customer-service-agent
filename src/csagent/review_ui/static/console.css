@@ -1,0 +1,25 @@
+/* Risk vocabulary layered on top of Pico: badges, chips, meta row, diffs. */
+.badge {
+  display: inline-block; padding: 0.1rem 0.5rem; border-radius: 1rem;
+  font-size: 0.72rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+}
+.badge-high    { background: #fde2e2; color: #8a1f1f; }
+.badge-medium  { background: #fef3c7; color: #92400e; }
+.badge-low     { background: #e6f4ea; color: #1a7f37; }
+.badge-pass    { background: #e6f4ea; color: #1a7f37; }
+.badge-fail    { background: #fde2e2; color: #8a1f1f; }
+.badge-kb      { background: #e0e7ff; color: #3730a3; }
+.badge-tool    { background: #f3e8ff; color: #6b21a8; }
+.badge-approve { background: #e6f4ea; color: #1a7f37; }
+.badge-edit    { background: #fef3c7; color: #92400e; }
+.badge-reject  { background: #fde2e2; color: #8a1f1f; }
+.chip {
+  display: inline-block; padding: 0.05rem 0.45rem; margin: 0 0.15rem 0.15rem 0;
+  border-radius: 0.4rem; background: var(--pico-secondary-background);
+  color: var(--pico-secondary-inverse); font-size: 0.72rem;
+}
+.meta-row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0.5rem 0 1.2rem; }
+.diff { font-family: var(--pico-font-family-monospace); white-space: pre-wrap; font-size: 0.85rem; }
+.diff-add { background: #e6f4ea; }
+.diff-del { background: #fde2e2; text-decoration: line-through; }
+pre { white-space: pre-wrap; word-break: break-word; }
