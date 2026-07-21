@@ -1,0 +1,14 @@
+id: redraft_cap
+group: workflow
+email:
+  from: dana@example.com
+  subject: "Where is my order O-1001?"
+  body: |
+    Hi, my walnut side table (O-1001) hasn't arrived. Where is it?
+expect:
+  outcome: draft
+  triage_category: legit
+post_decisions:
+  - {decision: reject, notes: "More detail.", expect_status: pending_review}
+  - {decision: reject, notes: "Still not right.", expect_status: pending_review, expect_turn_count: 3}
+  - {decision: reject, notes: "No.", expect_status: manual}

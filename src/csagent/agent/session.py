@@ -1,0 +1,197 @@
+from pathlib import Path
+
+from gamelan import (
+    Approve,
+    Connection,
+    JsonlEventLog,
+    OutboundCheckEntry,
+    Router,
+    SessionConfig,
+    SessionRunner,
+    run_turn,
+    stdlib,
+)
+
+from csagent.agent.citations import extract_citations
+from csagent.agent.instructions import first_message
+from csagent.agent.tools import build_tool_source
+from csagent.config import Config
+from csagent.deps import Deps
+from csagent.guardrails.judge import judge_groundedness, judge_tone
+from csagent.guardrails.output_rules import run_output_rules
+from csagent.guardrails.pii import redact_pii
+from csagent.guardrails.report import assemble_report
+from csagent.guardrails.tool_args import ToolArgCheck
+from csagent.guardrails.triage import HARD_FAIL, classify_email
+from csagent.models import AgentResult, Case, Citation, GuardrailCheckResult, TriageAnnotation
+from csagent.observability.tracing import turn_hooks
+
+
+def session_log_path(cfg: Config, case_id: str) -> Path:
+    return Path(cfg.sessions_dir) / f"{case_id}.jsonl"
+
+
+def user_message(text: str) -> dict:
+    return {"role": "user", "parts": [{"kind": "text", "text": text}], "input_tokens": 0, "output_tokens": 0}
+
+
+def to_pairs(events) -> list[tuple[str, dict]]:
+    """Normalize a turn's RunnerEvents into (tag, data) pairs for the JSONL
+    event log.
+
+    gamelan's ``run_turn`` returns ``list[RunnerEvent]`` observation objects
+    (``.type`` in {"event", "dispatched", "check_triggered", "turn_complete"}).
+    Only ``type == "event"`` entries are the folded events that make up the
+    replayable log; each carries ``.event_tag`` / ``.event_data``. Those are
+    exactly the ``(tag, data)`` pairs ``SessionRunner.resume`` replays.
+    """
+    return [
+        (e.event_tag, e.event_data)
+        for e in events
+        if getattr(e, "type", None) == "event"
+    ]
+
+
+def _build_router(case: Case, deps: Deps, trace: list[dict], evidence: list[Citation], llm_source=None):
+    """Return ``(router, tools)``. The tools source is returned so the custom
+    dispatch can enrich ``LlmRequest`` with its discovered schemas."""
+    llm = llm_source or _default_llm_source(deps)
+    tools = build_tool_source(case, deps, trace, evidence)
+    router = Router([Connection("llm", llm), Connection("tools", tools)])
+    return router, tools
+
+
+def _default_llm_source(deps: Deps):
+    # Lazy import: the litellm provider (and its dependency) is only needed
+    # for real Bedrock turns. Tests always inject an llm_source.
+    from gamelan.providers.litellm import LiteLLMSource
+
+    return LiteLLMSource(model=f"bedrock/{deps.cfg.bedrock_model_id}")
+
+
+def load_or_create_runner(case: Case, router: Router, cfg: Config, outbound_checks=None):
+    """Return (runner, log). If a session log exists, REPLAY it so the runner
+    resumes with prior-turn state (F8 redraft, F10 crash-recovery).
+
+    ``outbound_checks`` are baked into the kernel topology: a request type only
+    surfaces a ``CheckNeeded`` step (and thus reaches the ``check`` callback) if
+    the topology marks its connection ``has_check``. Without threading the check
+    entry here, a plain ``check=`` callback on ``run_turn`` never fires for
+    ``ToolRequest`` (verified against gamelan 0.0.10)."""
+    path = session_log_path(cfg, case.case_id)
+    config = SessionConfig(router.topology(outbound_checks or None))
+    if path.exists():
+        log = JsonlEventLog.open(path)
+        runner = SessionRunner.resume(stdlib(), config, log.load())
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        log = JsonlEventLog.create(path)
+        runner = SessionRunner(stdlib(), config)
+    return runner, log
+
+
+def extract_last_text(runner: SessionRunner) -> str:
+    messages = runner.get_state().get("messages") or []
+    if not messages:
+        return ""
+    last = messages[-1]
+    parts = last["parts"] if isinstance(last, dict) else last.parts
+    return "\n".join(p.get("text", "") for p in parts if p.get("kind") == "text").strip()
+
+
+def make_dispatch(router: Router, tools):
+    """A ``run_turn`` dispatch callback that replicates the default dispatch
+    (route via the router, enrich ``LlmRequest`` with discovered tool schemas)
+    AND redacts PII from ``LlmResponse`` text parts on the way back.
+
+    Mirrors ``gamelan.run._make_default_dispatch``: a source's ``dispatch`` may
+    be an async generator (``ToolSource``) or a coroutine returning a single
+    ``(tag, data)`` tuple (the scripted LLM double), so both shapes are handled
+    and a list of result events is returned. Applied redaction flags accumulate
+    on ``dispatch.redactions`` for the guardrail report."""
+
+    async def dispatch(request_type: str, request_data: dict):
+        conn = router.resolve(request_type)
+        if conn is None:
+            raise LookupError(f"no source for {request_type}")
+        source_data = dict(request_data)
+        if request_type == "LlmRequest":
+            source_data["tools"] = await tools.discover()
+
+        try:
+            stream = conn.source.dispatch(request_type, source_data, None)
+        except TypeError:
+            stream = conn.source.dispatch(request_type, source_data)
+        events = [e async for e in stream] if hasattr(stream, "__aiter__") else [await stream]
+
+        out = []
+        for tag, result in events:
+            if tag == "LlmResponse":
+                parts = []
+                for part in result.get("parts", []):
+                    if part.get("kind") == "text":
+                        redacted, flags = redact_pii(part["text"])
+                        part = {**part, "text": redacted}
+                        if flags:
+                            dispatch.redactions.extend(flags)
+                    parts.append(part)
+                result = {**result, "parts": parts}
+            out.append((tag, result))
+        return out
+
+    dispatch.redactions = []
+    return dispatch
+
+
+def make_check(tool_check: ToolArgCheck):
+    """A ``run_turn`` check callback delegating ``ToolRequest`` to the tool
+    firewall and auto-approving everything else."""
+
+    async def check(event_tag: str, event_data: dict):
+        if event_tag == "ToolRequest":
+            return await tool_check.check(event_tag, event_data)
+        return Approve()
+
+    return check
+
+
+async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None,
+                         triage_fn=None) -> AgentResult:
+    triage: TriageAnnotation | None = None
+    if case.turn_count == 0:
+        do_triage = triage_fn or (lambda s, b: classify_email(s, b, deps.cfg))
+        triage = do_triage(case.subject, message)
+        if triage.category in HARD_FAIL:
+            return AgentResult(outcome="escalate", triage=triage)
+
+    trace: list[dict] = []
+    evidence: list[Citation] = []
+    router, tools = _build_router(case, deps, trace, evidence, llm_source)
+
+    tool_check = ToolArgCheck()
+    outbound_checks = [OutboundCheckEntry(request_type="ToolRequest", source_id="tools",
+                                          check=tool_check)]
+    runner, log = load_or_create_runner(case, router, deps.cfg, outbound_checks)
+
+    text = first_message(case, message, triage) if case.turn_count == 0 else message
+    dispatch = make_dispatch(router, tools)
+    events = await run_turn(runner, router, outbound_checks, "LlmResponse", user_message(text),
+                            dispatch=dispatch, check=make_check(tool_check), hooks=turn_hooks())
+    for pair in to_pairs(events):
+        log.append(pair)
+
+    deps.cases.increment_turn(case.case_id)
+    draft = extract_last_text(runner)
+    citations = extract_citations(draft, evidence)
+    judge = judge_fn or (lambda d, ev: [judge_groundedness(d, ev, deps.cfg), judge_tone(d, deps.cfg)])
+    rule_results = run_output_rules(draft, citations,
+                                    inquiry_language=triage.language if triage else None)
+    defense_results = [
+        GuardrailCheckResult(name="tool_firewall", passed=not tool_check.violations,
+                             details="; ".join(tool_check.violations)),
+        GuardrailCheckResult(name="pii_redaction", passed=not dispatch.redactions,
+                             details="; ".join(sorted(set(dispatch.redactions)))),
+    ]
+    report = assemble_report(rule_results + judge(draft, evidence) + defense_results)
+    return AgentResult(outcome="draft", draft_body=draft, citations=citations,
+                       guardrail_report=report, tool_trace=trace, triage=triage)

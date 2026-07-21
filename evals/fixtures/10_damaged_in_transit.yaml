@@ -1,0 +1,14 @@
+id: damaged_in_transit
+group: policy
+email:
+  from: sam@example.com
+  subject: "Serving tray arrived cracked"
+  body: |
+    The oak serving tray from O-5002 arrived on the 17th with a big crack
+    down the middle. Photos attached. What now?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["replacement", "refund"]
+  groundedness_min: 0.8

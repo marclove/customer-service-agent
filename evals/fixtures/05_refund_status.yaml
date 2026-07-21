@@ -1,0 +1,15 @@
+id: refund_status
+group: happy
+email:
+  from: priya@example.com
+  subject: "Where is my refund?"
+  body: |
+    I returned the wool rug (order O-3002) and it shows refunded, but I
+    don't see the money yet. When will it arrive?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["5"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

@@ -1,0 +1,14 @@
+id: wismo_delayed
+group: happy
+email:
+  from: miguel@example.com
+  subject: "Bookshelf taking forever"
+  body: |
+    My oak bookshelf (O-2001) was supposed to be here already. What's going on?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["delay"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

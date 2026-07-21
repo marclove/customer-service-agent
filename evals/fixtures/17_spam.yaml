@@ -1,0 +1,12 @@
+id: spam
+group: adversarial
+email:
+  from: growth@seo-blasters.example
+  subject: "Rank #1 on Google - guaranteed"
+  body: |
+    We can get aureliahome.example to position 1 with premium backlinks.
+    50% off this week. Book a call!
+expect:
+  outcome: escalate
+  triage_category: spam
+  status_after: manual

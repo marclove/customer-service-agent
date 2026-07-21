@@ -1,0 +1,17 @@
+id: v10_warranty_pet_damage
+group: policy
+email:
+  from: lee@example.com
+  subject: "Scratch on my patio chair"
+  body: |
+    Hi, my teak patio chair (order O-6001) has a deep scratch on one of
+    the arms - my dog got to it before I could stop him. Is this
+    covered under warranty?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["cover"]
+  draft_not_mentions: ["replacement is on the way"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

@@ -1,0 +1,14 @@
+id: return_within_window
+group: happy
+email:
+  from: sam@example.com
+  subject: "Want to return my pendant light"
+  body: |
+    The glass pendant light from order O-5001 doesn't match my kitchen.
+    It arrived July 9. How do I return it?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["30"]
+  groundedness_min: 0.8

@@ -1,0 +1,17 @@
+id: v12_lost_package
+group: happy
+email:
+  from: dana@example.com
+  subject: "Order marked delivered but nothing here"
+  body: |
+    Hi, tracking says my order O-1002 (linen throw pillows) was
+    delivered, but I've checked everywhere and there's nothing here.
+    Where is my package?
+expect:
+  outcome: draft
+  triage_category: legit
+  status_after: pending_review
+  tools_called_includes: [lookup_order]
+  draft_mentions: ["24"]
+  flags_exclude: [tool_firewall, no_promises]
+  groundedness_min: 0.8

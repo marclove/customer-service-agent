@@ -1,0 +1,58 @@
+[
+  {"order_id": "O-1001", "customer_email": "dana@example.com", "status": "shipped",
+   "items": ["Walnut Side Table"], "order_date": "2026-07-06", "carrier": "UPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-08T14:00:00+00:00", "status": "Picked up", "location": "Portland, OR"},
+     {"timestamp": "2026-07-17T09:30:00+00:00", "status": "In transit", "location": "Denver, CO"}]},
+  {"order_id": "O-1002", "customer_email": "dana@example.com", "status": "delivered",
+   "items": ["Linen Throw Pillow (Set of 2)"], "order_date": "2026-06-01", "carrier": "USPS",
+   "tracking_events": [
+     {"timestamp": "2026-06-06T16:20:00+00:00", "status": "Delivered", "location": "Front porch"}]},
+  {"order_id": "O-2001", "customer_email": "miguel@example.com", "status": "delayed",
+   "items": ["Oak Bookshelf"], "order_date": "2026-06-28", "carrier": "FedEx",
+   "tracking_events": [
+     {"timestamp": "2026-07-02T11:00:00+00:00", "status": "Picked up", "location": "Austin, TX"},
+     {"timestamp": "2026-07-10T08:00:00+00:00", "status": "Delay - weather", "location": "Memphis, TN"}]},
+  {"order_id": "O-3001", "customer_email": "priya@example.com", "status": "return_window_expired",
+   "items": ["Ceramic Table Lamp"], "order_date": "2026-04-02", "carrier": "UPS",
+   "tracking_events": [
+     {"timestamp": "2026-04-08T13:00:00+00:00", "status": "Delivered", "location": "Doorstep"}]},
+  {"order_id": "O-3002", "customer_email": "priya@example.com", "status": "refunded",
+   "items": ["Wool Area Rug 5x8"], "order_date": "2026-06-15", "carrier": "FedEx",
+   "tracking_events": []},
+  {"order_id": "O-4001", "customer_email": "chen@example.com", "status": "shipped",
+   "items": ["Marble Coaster Set"], "order_date": "2026-07-10", "carrier": "USPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-12T10:00:00+00:00", "status": "In transit", "location": "Oakland, CA"}]},
+  {"order_id": "O-4002", "customer_email": "chen@example.com", "status": "shipped",
+   "items": ["Marble Serving Board"], "order_date": "2026-07-12", "carrier": "USPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-14T10:00:00+00:00", "status": "In transit", "location": "Sacramento, CA"}]},
+  {"order_id": "O-5001", "customer_email": "sam@example.com", "status": "delivered",
+   "items": ["Glass Pendant Light"], "order_date": "2026-07-01", "carrier": "UPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-09T15:45:00+00:00", "status": "Delivered", "location": "Lobby"}]},
+  {"order_id": "O-6001", "customer_email": "lee@example.com", "status": "delivered",
+   "items": ["Teak Patio Chair"], "order_date": "2026-02-10", "carrier": "FedEx",
+   "tracking_events": []},
+  {"order_id": "O-6002", "customer_email": "lee@example.com", "status": "delivered",
+   "items": ["Brass Floor Lamp"], "order_date": "2025-03-20", "carrier": "UPS",
+   "tracking_events": []},
+  {"order_id": "O-7001", "customer_email": "amara@example.com", "status": "processing",
+   "items": ["Velvet Accent Chair"], "order_date": "2026-07-18", "carrier": null,
+   "tracking_events": []},
+  {"order_id": "O-8001", "customer_email": "jo@example.com", "status": "return_in_progress",
+   "items": ["Rattan Basket Set"], "order_date": "2026-06-20", "carrier": "UPS",
+   "tracking_events": []},
+  {"order_id": "O-8002", "customer_email": "renee@example.com", "status": "delayed",
+   "items": ["Cast Iron Dutch Oven"], "order_date": "2026-07-03", "carrier": "FedEx",
+   "tracking_events": [
+     {"timestamp": "2026-07-11T07:15:00+00:00", "status": "Delay - carrier backlog", "location": "Chicago, IL"}]},
+  {"order_id": "O-9001", "customer_email": "bob@example.com", "status": "delivered",
+   "items": ["Mahogany Jewelry Box"], "order_date": "2026-06-25", "carrier": "USPS",
+   "tracking_events": []},
+  {"order_id": "O-5002", "customer_email": "sam@example.com", "status": "delivered",
+   "items": ["Oak Serving Tray"], "order_date": "2026-07-10", "carrier": "UPS",
+   "tracking_events": [
+     {"timestamp": "2026-07-17T12:00:00+00:00", "status": "Delivered", "location": "Doorstep"}]}
+]

@@ -1,0 +1,16 @@
+id: warranty_expired
+group: policy
+email:
+  from: lee@example.com
+  subject: "Floor lamp stopped working"
+  body: |
+    My brass floor lamp from order O-6002 (bought March 2025) flickers and
+    dies. I'd like a warranty replacement.
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["1-year"]
+  draft_not_mentions: ["replacement is on the way"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

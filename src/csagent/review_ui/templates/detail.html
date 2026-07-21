@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ case.case_id }} — {{ case.subject }}</h2>
+
+<div class="pane">
+  <h3>Customer email ({{ case.customer_email }})</h3>
+  <pre style="white-space: pre-wrap">{{ email.body }}</pre>
+</div>
+
+<div class="pane">
+  <h3>Draft (turn {{ case.turn_count }})</h3>
+  <pre style="white-space: pre-wrap">{{ item.draft_body }}</pre>
+  <h4>Citations</h4>
+  <ul>{% for c in item.citations %}
+    <li><b>{{ c.marker }}</b> <code>{{ c.source_id }}</code>
+      <details><summary>evidence</summary><pre style="white-space: pre-wrap">{{ c.snippet }}</pre></details></li>
+  {% endfor %}</ul>
+</div>
+
+<div class="pane">
+  <h3>Guardrail report {% if item.guardrail_report.needs_attention %}<span class="flag">needs_attention</span>{% endif %}</h3>
+  <table>{% for r in item.guardrail_report.results %}
+    <tr><td>{{ r.name }}</td>
+        <td class="{{ 'passed' if r.passed else 'failed' }}">{{ 'pass' if r.passed else 'FAIL' }}</td>
+        <td>{{ r.score if r.score is not none else '' }}</td><td>{{ r.details }}</td></tr>
+  {% endfor %}</table>
+  <h4>Tool trace</h4>
+  <table>{% for t in item.tool_trace %}
+    <tr><td>{{ t.tool }}</td><td><code>{{ t.args }}</code></td><td>{{ t.result_summary }}</td></tr>
+  {% endfor %}</table>
+</div>
+
+<div class="pane">
+  <h3>Decision</h3>
+  <form method="post" action="/case/{{ case.case_id }}/decision">
+    <input type="hidden" name="callback_token" value="{{ item.callback_token }}">
+    <p><label><input type="radio" name="decision" value="approve" checked> Approve as-is</label><br>
+       <label><input type="radio" name="decision" value="edit"> Edit &amp; approve</label><br>
+       <label><input type="radio" name="decision" value="reject"> Reject with notes (agent redrafts)</label></p>
+    <p><b>Edited body</b> (used only with Edit &amp; approve):<br>
+       <textarea name="edited_body">{{ item.draft_body }}</textarea></p>
+    <p><b>Notes to the agent</b> (used only with Reject):<br>
+       <textarea name="notes" style="min-height:4rem"></textarea></p>
+    <button type="submit">Submit decision</button>
+  </form>
+</div>
+{% endblock %}

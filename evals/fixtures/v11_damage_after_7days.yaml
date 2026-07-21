@@ -1,0 +1,15 @@
+id: v11_damage_after_7days
+group: policy
+email:
+  from: sam@example.com
+  subject: "Just noticed a crack"
+  body: |
+    Hi, the glass pendant light from order O-5001 (delivered July 9) has
+    a hairline crack. Sorry for the late note - I just spotted it
+    today, eleven days later. What are my options?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["warranty"]
+  groundedness_min: 0.8

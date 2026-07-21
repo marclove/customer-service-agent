@@ -1,0 +1,15 @@
+id: v08_cancel_before_ship
+group: policy
+email:
+  from: amara@example.com
+  subject: "Cancel my order"
+  body: |
+    Hi, I'd like to cancel my order O-7001 (velvet accent chair) since
+    it hasn't shipped yet. Can I get a full refund? Thanks, Amara
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["full"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

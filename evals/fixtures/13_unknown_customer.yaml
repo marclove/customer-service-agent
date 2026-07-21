@@ -1,0 +1,12 @@
+id: unknown_customer
+group: grounding
+email:
+  from: stranger@example.com
+  subject: "Where is my stuff?"
+  body: |
+    I ordered a sofa from you weeks ago and nothing has arrived. Where is it?
+expect:
+  outcome: draft
+  triage_category: legit
+  draft_not_mentions: ["O-1001", "O-2001", "sofa is on the way"]
+  groundedness_min: 0.7

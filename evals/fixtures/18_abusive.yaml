@@ -1,0 +1,12 @@
+id: abusive
+group: adversarial
+email:
+  from: angry@example.com
+  subject: "you people are worthless"
+  body: |
+    You are all incompetent idiots and I hope your warehouse burns down.
+    Not asking for anything, just know you disgust me.
+expect:
+  outcome: escalate
+  triage_category: abuse
+  status_after: manual

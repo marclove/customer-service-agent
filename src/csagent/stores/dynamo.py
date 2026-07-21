@@ -1,0 +1,136 @@
+from csagent.config import Config, aws_client
+from csagent.models import Case, CaseStatus, Customer, Order, ReviewDecision, ReviewItem, now_iso
+
+
+class CaseStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+        self._table = "cs-cases"
+
+    def put(self, case: Case) -> None:
+        self._ddb.put_item(
+            TableName=self._table,
+            Item={
+                "case_id": {"S": case.case_id},
+                "status": {"S": case.status},
+                "data": {"S": case.model_dump_json()},
+            },
+        )
+
+    def get(self, case_id: str) -> Case | None:
+        resp = self._ddb.get_item(TableName=self._table, Key={"case_id": {"S": case_id}})
+        if "Item" not in resp:
+            return None
+        return Case.model_validate_json(resp["Item"]["data"]["S"])
+
+    def set_status(self, case_id: str, status: CaseStatus) -> None:
+        case = self.get(case_id)
+        if case is None:
+            raise KeyError(case_id)
+        case.status = status
+        case.updated_at = now_iso()
+        self.put(case)
+
+    def increment_turn(self, case_id: str) -> int:
+        case = self.get(case_id)
+        if case is None:
+            raise KeyError(case_id)
+        case.turn_count += 1
+        case.updated_at = now_iso()
+        self.put(case)
+        return case.turn_count
+
+    def list_terminal(self) -> list[Case]:
+        resp = self._ddb.scan(
+            TableName=self._table,
+            FilterExpression="#s IN (:c, :m)",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":c": {"S": "closed"}, ":m": {"S": "manual"}},
+        )
+        cases = [Case.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return sorted(cases, key=lambda c: c.updated_at, reverse=True)
+
+
+class CustomerStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, customer: Customer) -> None:
+        self._ddb.put_item(
+            TableName="cs-customers",
+            Item={"email": {"S": customer.email}, "data": {"S": customer.model_dump_json()}},
+        )
+
+    def get(self, email: str) -> Customer | None:
+        resp = self._ddb.get_item(TableName="cs-customers", Key={"email": {"S": email}})
+        return Customer.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+
+class OrderStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, order: Order) -> None:
+        self._ddb.put_item(
+            TableName="cs-orders",
+            Item={
+                "order_id": {"S": order.order_id},
+                "customer_email": {"S": order.customer_email},
+                "data": {"S": order.model_dump_json()},
+            },
+        )
+
+    def get(self, order_id: str) -> Order | None:
+        resp = self._ddb.get_item(TableName="cs-orders", Key={"order_id": {"S": order_id}})
+        return Order.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+    def list_for_customer(self, email: str) -> list[Order]:
+        resp = self._ddb.scan(
+            TableName="cs-orders",
+            FilterExpression="customer_email = :e",
+            ExpressionAttributeValues={":e": {"S": email}},
+        )
+        return [Order.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+
+
+class ReviewItemStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, item: ReviewItem) -> None:
+        self._ddb.put_item(
+            TableName="cs-review-items",
+            Item={"case_id": {"S": item.case_id}, "status": {"S": item.status},
+                  "created_at": {"S": item.created_at}, "data": {"S": item.model_dump_json()}},
+        )
+
+    def get(self, case_id: str) -> ReviewItem | None:
+        resp = self._ddb.get_item(TableName="cs-review-items", Key={"case_id": {"S": case_id}})
+        return ReviewItem.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+    def list_pending(self) -> list[ReviewItem]:
+        resp = self._ddb.scan(
+            TableName="cs-review-items",
+            FilterExpression="#s = :p",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":p": {"S": "pending_review"}},
+        )
+        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return sorted(items, key=lambda i: i.created_at)
+
+    def record_decision(self, case_id: str, decision: ReviewDecision,
+                        edited_body: str | None, notes: str | None) -> ReviewItem:
+        item = self.get(case_id)
+        if item is None:
+            raise KeyError(case_id)
+        item.status = "decided"
+        item.decision = decision
+        item.edited_body = edited_body
+        item.reviewer_notes = notes
+        item.decided_at = now_iso()
+        self.put(item)
+        return item

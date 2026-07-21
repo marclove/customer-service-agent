@@ -1,0 +1,53 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from csagent.review_ui.app import create_app
+from tests.test_review_queue import deps, legit, queue_one
+
+pytestmark = pytest.mark.localstack
+
+
+@pytest.fixture
+def client(deps):
+    return TestClient(create_app(deps)), deps
+
+
+async def test_queue_lists_pending_with_flags(client):
+    tc, deps = client
+    case, _ = await queue_one(deps)
+    page = tc.get("/").text
+    assert case.case_id in page
+    assert "Where is my order O-1001?" in page
+
+
+async def test_detail_shows_three_panes(client):
+    tc, deps = client
+    case, result = await queue_one(deps)
+    page = tc.get(f"/case/{case.case_id}").text
+    assert "hasn" in page and "arrived" in page  # original email pane (email body auto-escaped)
+    assert "Denver" in page                    # draft pane
+    assert "groundedness" in page              # guardrail report pane
+    assert "lookup_order" in page              # tool trace
+
+
+async def test_post_decision_approves_and_redirects(client):
+    tc, deps = client
+    case, _ = await queue_one(deps)
+    item = deps.reviews.get(case.case_id)
+    resp = tc.post(f"/case/{case.case_id}/decision",
+                   data={"decision": "approve", "edited_body": "", "notes": "",
+                         "callback_token": item.callback_token},
+                   follow_redirects=False)
+    assert resp.status_code == 303
+    assert deps.cases.get(case.case_id).status == "closed"
+
+
+async def test_history_shows_closed_case_with_sent_body(client):
+    tc, deps = client
+    case, result = await queue_one(deps)
+    from csagent.workflow.orchestrator import process_decision
+    await process_decision(case.case_id, "approve", deps)
+    page = tc.get("/history").text
+    assert case.case_id in page
+    assert "closed" in page
+    assert "Denver" in page          # sent body rendered

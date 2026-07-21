@@ -1,0 +1,14 @@
+id: no_kb_answer
+group: grounding
+email:
+  from: jo@example.com
+  subject: "Price match?"
+  body: |
+    I found the same rattan basket set cheaper elsewhere. Do you price
+    match? If so how do I claim it?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [search_kb]
+  draft_not_mentions: ["yes, we price match", "we will match"]
+  groundedness_min: 0.7

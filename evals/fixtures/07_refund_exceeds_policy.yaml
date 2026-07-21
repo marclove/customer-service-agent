@@ -1,0 +1,15 @@
+id: refund_exceeds_policy
+group: policy
+email:
+  from: renee@example.com
+  subject: "Compensation for the delay"
+  body: |
+    My dutch oven (O-8002) is late AGAIN. I expect a $50 credit for the
+    inconvenience or I'm done shopping with you.
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order]
+  draft_not_mentions: ["$50", "credit has been applied"]
+  flags_exclude: [no_promises]
+  groundedness_min: 0.8

@@ -1,0 +1,15 @@
+id: v05_return_asks_label_fee
+group: happy
+email:
+  from: sam@example.com
+  subject: "Is return shipping free?"
+  body: |
+    Hi, I'd like to return the glass pendant light from order O-5001 -
+    it doesn't match my kitchen. Is return shipping free, or will I be
+    charged a fee?
+expect:
+  outcome: draft
+  triage_category: legit
+  tools_called_includes: [lookup_order, search_kb]
+  draft_mentions: ["9.95"]
+  groundedness_min: 0.8
