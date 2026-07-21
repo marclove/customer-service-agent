@@ -205,6 +205,7 @@ def test_durable_path_emits_queued_and_decided_metrics(ddeps, tmp_path):
 
     events = {e["event"]: e for e in _metrics(ddeps) if e["case_id"] == case.case_id}
     assert "queued" in events and events["queued"]["outcome"] == "draft"
+    assert events["queued"]["latency_s"] is not None   # ingest->queued wall time
 
     client = TestClient(create_app(ddeps))
     item = ddeps.reviews.get(case.case_id)
@@ -231,14 +232,18 @@ def test_durable_path_sets_trace_context(ddeps):
     from csagent.observability import tracing
 
     tracing.configure(service_name="cs-agent-test")
-    key = send_email_fixture("fixtures/emails/wismo_shipped.eml", ddeps.cfg)
-    llm = ScriptedLlmSource(script=[
-        [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
-        [text_part("Your table is near Denver [1]." + PAD * 3)],
-    ])
-    set_activity_deps(ddeps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
-    case = handle_inbound_notification(_detail(ddeps, key), ddeps)
-    assert "traceparent" in ddeps.cases.get(case.case_id).trace_context
+    try:
+        key = send_email_fixture("fixtures/emails/wismo_shipped.eml", ddeps.cfg)
+        llm = ScriptedLlmSource(script=[
+            [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
+            [text_part("Your table is near Denver [1]." + PAD * 3)],
+        ])
+        set_activity_deps(ddeps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
+        case = handle_inbound_notification(_detail(ddeps, key), ddeps)
+        assert "traceparent" in ddeps.cases.get(case.case_id).trace_context
+    finally:
+        # Don't leak a real (offline) tracer into the rest of the session.
+        tracing._reset_for_tests()
 
 
 def test_ui_double_submit_is_idempotent(ddeps):

@@ -72,11 +72,23 @@ from csagent.workflow.orchestrator import (
 )
 
 
+def _latency_since(iso_ts: str) -> float | None:
+    """Wall-clock seconds from an ISO-8601 timestamp to now (ingest->queued
+    latency for the durable path's `queued` metric). None if unparseable."""
+    from datetime import datetime, timezone
+
+    try:
+        t0 = datetime.fromisoformat(iso_ts)
+        return round((datetime.now(timezone.utc) - t0).total_seconds(), 3)
+    except (ValueError, TypeError):
+        return None
+
+
 @contextmanager
 def _traced_step(deps: Deps, case_id: str, span_name: str):
     """Run a durable step under the case's propagated trace context and a child
-    stage span, so the durable path produces one trace per case (I2) that links
-    ingest -> agent_turn -> queue -> decision across the step/thread boundaries.
+    stage span, so the durable path produces one trace per case (I2) linking
+    agent_turn -> queue -> decision (ingest runs outside the durable workflow).
     All no-ops when tracing is unconfigured (stage_span yields None, context is
     the current one)."""
     case = deps.cases.get(case_id)
@@ -144,7 +156,9 @@ def mark_manual_activity(step_ctx: StepContext, case_id: str, result_dict: dict)
     with _traced_step(deps, case_id, "escalate"):
         deps.cases.set_status(case_id, "manual")
         triage = (result_dict.get("triage") or {})
+        case = deps.cases.get(case_id)
         record_case_metrics(case_id, "queued", cfg=deps.cfg, outcome="escalate",
+                            latency_s=_latency_since(case.created_at) if case else None,
                             flags=triage.get("flags", []))
         return "manual"
 
@@ -160,6 +174,7 @@ def queue_activity(step_ctx: StepContext, case_id: str, result_dict: dict) -> st
         result = AgentResult.model_validate(result_dict)
         item = step_queue(case, result, deps)
         record_case_metrics(case_id, "queued", cfg=deps.cfg, outcome="draft",
+                            latency_s=_latency_since(case.created_at),
                             flags=item.flags,
                             needs_attention=result.guardrail_report.needs_attention,
                             turn_count=deps.cases.get(case_id).turn_count)
