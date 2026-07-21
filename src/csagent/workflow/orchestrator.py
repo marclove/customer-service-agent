@@ -57,6 +57,18 @@ def step_queue(case: Case, result: AgentResult, deps: Deps) -> ReviewItem:
     return item
 
 
+MAX_TURNS = 3  # 1 initial draft + 2 redrafts (PRD §4)
+
+
+def redraft_message(item: ReviewItem, notes: str | None) -> str:
+    return (
+        "A human reviewer REJECTED your previous draft. Write a fully revised "
+        "reply that addresses their notes. Keep every rule from your original "
+        "instructions (grounding, citations, tone, no promises).\n\n"
+        f"Reviewer notes:\n{notes or '(none provided)'}"
+    )
+
+
 async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge_fn=None,
                           triage_fn=None) -> tuple[Case, AgentResult]:
     """Inbound pipeline: ingest → agent turn → escalate routing (F5) → review queue (F7).
@@ -74,10 +86,10 @@ async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge
 async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
                            edited_body: str | None = None, notes: str | None = None,
                            callback_token: str | None = None, **agent_kwargs) -> Case:
-    """Decision pipeline (PRD §4 step 5). v1: approve/edit close, reject →
-    manual. F8 replaces the reject branch with the redraft loop; F9 replaces
-    the close branch with send+archive. F10 turns this into the durable-wait
-    callback handler."""
+    """Decision pipeline (PRD §4 step 5). approve/edit close (F9 replaces the
+    close branch with send+archive); reject runs the capped redraft loop (F8)
+    on the same session, or routes to manual once MAX_TURNS is reached. F10
+    turns this into the durable-wait callback handler."""
     item = deps.reviews.get(case_id)
     if item is None:
         raise KeyError(case_id)
@@ -86,6 +98,15 @@ async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
     deps.reviews.record_decision(case_id, decision, edited_body, notes)
     if decision in ("approve", "edit"):
         deps.cases.set_status(case_id, "closed")   # F9: send + archive first
-    else:
-        deps.cases.set_status(case_id, "manual")   # F8: redraft loop instead
+        return deps.cases.get(case_id)
+
+    case = deps.cases.get(case_id)
+    if case.turn_count >= MAX_TURNS:
+        deps.cases.set_status(case_id, "manual")
+        return deps.cases.get(case_id)
+
+    deps.cases.set_status(case_id, "redrafting")
+    case = deps.cases.get(case_id)
+    result = await step_agent_turn(case, deps, message=redraft_message(item, notes), **agent_kwargs)
+    step_queue(case, result, deps)
     return deps.cases.get(case_id)
