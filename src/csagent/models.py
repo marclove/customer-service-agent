@@ -27,6 +27,7 @@ class Case(BaseModel):
     trace_context: dict[str, str] = Field(default_factory=dict)
     created_at: str = Field(default_factory=now_iso)
     updated_at: str = Field(default_factory=now_iso)
+    outbound_ref: str | None = None
 
 
 OrderStatus = Literal[
@@ -111,3 +112,4 @@ class ReviewItem(BaseModel):
     reviewer_notes: str | None = None
     created_at: str = Field(default_factory=now_iso)
     decided_at: str | None = None
+    edit_distance: float | None = None

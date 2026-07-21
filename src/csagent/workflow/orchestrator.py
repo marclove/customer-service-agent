@@ -4,8 +4,9 @@ import uuid
 from csagent.agent.session import run_agent_turn
 from csagent.config import aws_client
 from csagent.deps import Deps
+from csagent.egress.sender import archive_outbound, edit_distance, send_reply
 from csagent.ingress.parser import parse_email
-from csagent.models import AgentResult, Case, ReviewDecision, ReviewItem
+from csagent.models import AgentResult, Case, ReviewDecision, ReviewItem, now_iso
 
 
 def step_ingest(raw_email_key: str, deps: Deps) -> Case:
@@ -57,6 +58,20 @@ def step_queue(case: Case, result: AgentResult, deps: Deps) -> ReviewItem:
     return item
 
 
+def step_send(case: Case, item: ReviewItem, deps: Deps) -> str:
+    """Workflow step 5 (PRD §4): send the approved reply and archive it."""
+    body = item.edited_body if (item.decision == "edit" and item.edited_body) else item.draft_body
+    message_id = send_reply(case, body, deps.cfg)
+    key = archive_outbound(case, body, message_id, deps.cfg)
+    item.edit_distance = edit_distance(item.draft_body, body)
+    deps.reviews.put(item)
+    case.outbound_ref = key
+    case.status = "closed"
+    case.updated_at = now_iso()
+    deps.cases.put(case)
+    return key
+
+
 MAX_TURNS = 3  # 1 initial draft + 2 redrafts (PRD §4)
 
 
@@ -86,10 +101,10 @@ async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge
 async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
                            edited_body: str | None = None, notes: str | None = None,
                            callback_token: str | None = None, **agent_kwargs) -> Case:
-    """Decision pipeline (PRD §4 step 5). approve/edit close (F9 replaces the
-    close branch with send+archive); reject runs the capped redraft loop (F8)
-    on the same session, or routes to manual once MAX_TURNS is reached. F10
-    turns this into the durable-wait callback handler."""
+    """Decision pipeline (PRD §4 step 5). approve/edit send+archive via
+    step_send (F9) and close; reject runs the capped redraft loop (F8) on the
+    same session, or routes to manual once MAX_TURNS is reached. F10 turns
+    this into the durable-wait callback handler."""
     item = deps.reviews.get(case_id)
     if item is None:
         raise KeyError(case_id)
@@ -97,7 +112,9 @@ async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
         raise ValueError("callback token mismatch")
     deps.reviews.record_decision(case_id, decision, edited_body, notes)
     if decision in ("approve", "edit"):
-        deps.cases.set_status(case_id, "closed")   # F9: send + archive first
+        item = deps.reviews.get(case_id)           # re-read: decision recorded
+        case = deps.cases.get(case_id)
+        step_send(case, item, deps)
         return deps.cases.get(case_id)
 
     case = deps.cases.get(case_id)
