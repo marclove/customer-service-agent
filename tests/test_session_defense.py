@@ -96,3 +96,28 @@ async def test_make_dispatch_redacts_real_llmcontent_pii():
     assert "4111" not in content_ev["content"]["text"]
     assert "[REDACTED-CARD]" in content_ev["content"]["text"]
     assert "pii:credit_card" in d.redactions
+
+
+async def test_make_dispatch_redacts_list_shaped_llmcontent_pii():
+    from csagent.agent.session import make_dispatch
+
+    class FakeSource:
+        async def dispatch(self, tag, data, stream=None):
+            yield ("LlmContent", {"content": [{"type": "text", "text": "card 4111 1111 1111 1111"}]})
+            yield ("LlmResponse", {"role": "assistant", "parts": [], "tool_calls": []})
+
+    class FakeConn:
+        source = FakeSource()
+
+    class FakeRouter:
+        def resolve(self, rt):
+            return FakeConn()
+
+    d = make_dispatch(FakeRouter(), tools=None)
+    out = await d("LlmResponse", {})
+    # List-shaped content: each text block redacted, flag recorded.
+    content_ev = next(r for t, r in out if t == "LlmContent")
+    block = content_ev["content"][0]
+    assert "4111" not in block["text"]
+    assert "[REDACTED-CARD]" in block["text"]
+    assert "pii:credit_card" in d.redactions

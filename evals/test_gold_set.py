@@ -1,7 +1,7 @@
-"""Gold-set evals — live Bedrock. Run:
+"""Gold-set evals — live LLM provider (Anthropic API or Bedrock). Run:
     docker compose up -d && python -m csagent.bootstrap && \
     python -m csagent.stores.fixtures && python -m csagent.retrieval.build
-    pytest -m bedrock evals/test_gold_set.py -v
+    pytest -m live evals/test_gold_set.py -v
 """
 import pytest
 

@@ -4,8 +4,6 @@ import pytest
 
 from csagent.llm import _parse_json_reply, converse
 
-pytestmark_live = pytest.mark.live
-
 
 def test_parse_json_reply_plain():
     assert _parse_json_reply('{"a": 1}') == {"a": 1}

@@ -158,13 +158,29 @@ def make_dispatch(router: Router, tools):
             elif tag == "LlmContent":
                 # Real provider carries assistant text in a content block, not
                 # in LlmResponse.parts — redact it here too so the PII guardrail
-                # is effective against the live LLM.
+                # is effective against the live LLM. Cover every shape
+                # extract_last_text reads (text-block dict, list of blocks, or
+                # bare string) so redaction never lags behind extraction.
                 content = result.get("content")
-                if isinstance(content, dict) and content.get("type") == "text":
-                    redacted, flags = redact_pii(content.get("text", ""))
+                if isinstance(content, str):
+                    redacted, flags = redact_pii(content)
                     if flags:
                         dispatch.redactions.extend(flags)
-                    result = {**result, "content": {**content, "text": redacted}}
+                    result = {**result, "content": redacted}
+                elif isinstance(content, (dict, list)):
+                    blocks = [content] if isinstance(content, dict) else content
+                    redacted_blocks = []
+                    for block in blocks:
+                        if isinstance(block, dict) and block.get("type") == "text":
+                            redacted, flags = redact_pii(block.get("text", ""))
+                            if flags:
+                                dispatch.redactions.extend(flags)
+                            block = {**block, "text": redacted}
+                        redacted_blocks.append(block)
+                    result = {
+                        **result,
+                        "content": redacted_blocks[0] if isinstance(content, dict) else redacted_blocks,
+                    }
             out.append((tag, result))
         return out
 
