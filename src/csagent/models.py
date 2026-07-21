@@ -92,3 +92,22 @@ class AgentResult(BaseModel):
     guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
     tool_trace: list[dict] = Field(default_factory=list)
     triage: TriageAnnotation | None = None
+
+
+ReviewDecision = Literal["approve", "edit", "reject"]
+
+
+class ReviewItem(BaseModel):
+    case_id: str
+    draft_body: str
+    citations: list[Citation] = Field(default_factory=list)
+    guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
+    tool_trace: list[dict] = Field(default_factory=list)
+    flags: list[str] = Field(default_factory=list)
+    callback_token: str
+    status: Literal["pending_review", "decided"] = "pending_review"
+    decision: ReviewDecision | None = None
+    edited_body: str | None = None
+    reviewer_notes: str | None = None
+    created_at: str = Field(default_factory=now_iso)
+    decided_at: str | None = None

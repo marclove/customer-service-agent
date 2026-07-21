@@ -1,10 +1,11 @@
+import json
 import uuid
 
 from csagent.agent.session import run_agent_turn
 from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.parser import parse_email
-from csagent.models import AgentResult, Case
+from csagent.models import AgentResult, Case, ReviewItem
 
 
 def step_ingest(raw_email_key: str, deps: Deps) -> Case:
@@ -31,14 +32,40 @@ async def step_agent_turn(case: Case, deps: Deps, message: str | None = None, ll
                                 triage_fn=triage_fn)
 
 
+def derive_flags(result: AgentResult) -> list[str]:
+    """Flags for reviewer attention: failed guardrail checks plus triage flags."""
+    flags = [r.name for r in result.guardrail_report.results if not r.passed]
+    if result.triage:
+        flags += result.triage.flags
+    return flags
+
+
+def step_queue(case: Case, result: AgentResult, deps: Deps) -> ReviewItem:
+    """Workflow step 3 (PRD §4): queue the draft for human review."""
+    item = ReviewItem(
+        case_id=case.case_id, draft_body=result.draft_body or "",
+        citations=result.citations, guardrail_report=result.guardrail_report,
+        tool_trace=result.tool_trace, flags=derive_flags(result),
+        callback_token=uuid.uuid4().hex,
+    )
+    deps.reviews.put(item)
+    deps.cases.set_status(case.case_id, "pending_review")
+    aws_client("events", deps.cfg).put_events(Entries=[{
+        "EventBusName": deps.cfg.event_bus, "Source": "csagent.workflow",
+        "DetailType": "ReviewQueued", "Detail": json.dumps({"case_id": case.case_id}),
+    }])
+    return item
+
+
 async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge_fn=None,
                           triage_fn=None) -> tuple[Case, AgentResult]:
-    """Inbound pipeline: ingest → agent turn → escalate routing (F5).
-    (F7 adds the review-queue step. F10 wraps this in durable execution.)"""
+    """Inbound pipeline: ingest → agent turn → escalate routing (F5) → review queue (F7).
+    (F10 wraps this in durable execution.)"""
     case = step_ingest(raw_email_key, deps)
     result = await step_agent_turn(case, deps, llm_source=llm_source, judge_fn=judge_fn,
                                    triage_fn=triage_fn)
     if result.outcome == "escalate":
         deps.cases.set_status(case.case_id, "manual")
         return case, result
+    step_queue(case, result, deps)
     return case, result

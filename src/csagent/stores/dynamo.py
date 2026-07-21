@@ -1,5 +1,5 @@
 from csagent.config import Config, aws_client
-from csagent.models import Case, CaseStatus, Customer, Order, now_iso
+from csagent.models import Case, CaseStatus, Customer, Order, ReviewDecision, ReviewItem, now_iso
 
 
 class CaseStore:
@@ -84,3 +84,43 @@ class OrderStore:
             ExpressionAttributeValues={":e": {"S": email}},
         )
         return [Order.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+
+
+class ReviewItemStore:
+    def __init__(self, cfg: Config | None = None):
+        self._cfg = cfg or Config()
+        self._ddb = aws_client("dynamodb", self._cfg)
+
+    def put(self, item: ReviewItem) -> None:
+        self._ddb.put_item(
+            TableName="cs-review-items",
+            Item={"case_id": {"S": item.case_id}, "status": {"S": item.status},
+                  "created_at": {"S": item.created_at}, "data": {"S": item.model_dump_json()}},
+        )
+
+    def get(self, case_id: str) -> ReviewItem | None:
+        resp = self._ddb.get_item(TableName="cs-review-items", Key={"case_id": {"S": case_id}})
+        return ReviewItem.model_validate_json(resp["Item"]["data"]["S"]) if "Item" in resp else None
+
+    def list_pending(self) -> list[ReviewItem]:
+        resp = self._ddb.scan(
+            TableName="cs-review-items",
+            FilterExpression="#s = :p",
+            ExpressionAttributeNames={"#s": "status"},
+            ExpressionAttributeValues={":p": {"S": "pending_review"}},
+        )
+        items = [ReviewItem.model_validate_json(i["data"]["S"]) for i in resp.get("Items", [])]
+        return sorted(items, key=lambda i: i.created_at)
+
+    def record_decision(self, case_id: str, decision: ReviewDecision,
+                        edited_body: str | None, notes: str | None) -> ReviewItem:
+        item = self.get(case_id)
+        if item is None:
+            raise KeyError(case_id)
+        item.status = "decided"
+        item.decision = decision
+        item.edited_body = edited_body
+        item.reviewer_notes = notes
+        item.decided_at = now_iso()
+        self.put(item)
+        return item
