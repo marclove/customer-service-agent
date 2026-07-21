@@ -227,3 +227,6 @@ data/
 # Vendored gamelan library docs — kept locally for reference, removed from
 # version control (purged from history 2026-07-21).
 docs/gamelan/
+
+# Superpowers specs/plans — kept locally, not version-controlled.
+docs/superpowers/
