@@ -6,9 +6,8 @@ from csagent.ingress.parser import parse_email
 from scripts.seed_review_queue import SCENARIOS
 from tests.test_review_queue import deps  # seeds orders + customers via seed_all
 
-pytestmark = pytest.mark.localstack
 
-
+@pytest.mark.localstack
 @pytest.mark.parametrize("sc", SCENARIOS, ids=lambda s: Path(s.fixture).name)
 def test_seed_fixture_integrity(sc, deps):
     raw = Path(sc.fixture).read_bytes()
@@ -25,6 +24,7 @@ def test_seed_fixture_integrity(sc, deps):
         assert order.customer_email == sc.sender
 
 
+@pytest.mark.localstack
 async def test_seed_queues_draft_with_scripted_source(deps):
     from scripts.seed_review_queue import Scenario, seed
     from tests.support import ScriptedLlmSource, text_part, tool_call_part
@@ -63,6 +63,7 @@ def test_format_summary_marks_expected_and_mismatch():
     assert "groundedness" in out      # flags surfaced
 
 
+@pytest.mark.localstack
 async def test_purge_empties_cases_and_reviews_only(deps):
     from scripts.seed_review_queue import _purge
     from tests.test_review_queue import queue_one
