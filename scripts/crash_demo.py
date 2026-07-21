@@ -56,11 +56,15 @@ PAD = " Grounded padding for the length rule, deliberately dull."
 
 
 def _log(phase: str, msg: str) -> None:
+    """Print one narration line tagged with the demo phase (SETUP/EMAIL/RUN/CRASH/RESUME/APPROVE/VERIFY)."""
     print(f"  [{phase:<7}] {msg}", flush=True)
 
 
 def _build_stack(store, handler):
-    """Fresh low-level durable stack pointed at ``store`` (notes-durable-sdk §5)."""
+    """Assemble a fresh Scheduler/CheckpointProcessor/Executor stack wired to
+    ``store`` and ``handler`` (notes-durable-sdk §5). Called twice against the
+    SAME on-disk ``store`` to simulate process 1 (pre-crash) and process 2
+    (post-restart) sharing only durable state, never in-memory objects."""
     scheduler = Scheduler()
     scheduler.start()
     checkpoint_processor = CheckpointProcessor(store=store, scheduler=scheduler)
@@ -73,6 +77,9 @@ def _build_stack(store, handler):
 
 
 def _safe_load(store, arn, retries=50):
+    """Poll ``store.load(arn)``, retrying past the brief window where a
+    checkpoint write is in-flight and a raw read would observe a torn/partial
+    file; re-raises the last error if the execution never settles."""
     last = None
     for _ in range(retries):
         try:
@@ -84,6 +91,12 @@ def _safe_load(store, arn, retries=50):
 
 
 def _setup_deps() -> Deps:
+    """Build the Deps for the demo and bind the activity-side doubles (F10):
+    real LocalStack-backed stores plus a fresh, throwaway ``sessions_dir``
+    for gamelan's per-case JSONL event log either way, but the LLM/judge/
+    triage sources depend on ``CRASH_DEMO_BEDROCK`` — live Bedrock if set,
+    otherwise the same scripted offline sources the eval suite uses, so the
+    demo is deterministic and needs no live model access by default."""
     deps = Deps.default()
     bootstrap_local(deps.cfg)
     from csagent.stores.fixtures import seed_all
@@ -110,6 +123,14 @@ def _setup_deps() -> Deps:
 
 
 def main() -> int:
+    """Run the full crash-recovery narration (F10): ingest an email, drive the
+    durable workflow to the reviewer wait-for-callback, tear down the entire
+    in-memory Scheduler/Executor/CheckpointProcessor stack (the "crash"),
+    rebuild a brand-new stack against the same on-disk FileSystemExecutionStore
+    (the "restart"), resolve the pending callback as an approval, and verify
+    the resumed workflow sent and archived the reply exactly once. Returns 0
+    on success (asserted via a chain of early-return 1s, one per phase) so
+    ``sys.exit(main())`` reports a real process exit code."""
     print("\n=== PRD §10 crash-recovery demo: durable workflow layer ===\n")
     deps = _setup_deps()
 

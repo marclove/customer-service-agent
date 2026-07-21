@@ -1,3 +1,10 @@
+"""Assembles and drives one gamelan ``AgentSession`` turn per case: wires the
+LLM and tool sources into a ``Router``, resumes or creates the persisted
+event log, runs a turn via ``run_turn``, and turns the raw turn output into an
+``AgentResult`` (draft + citations + guardrail report) for the workflow to
+act on. This is the "agent turn" workflow step (PRD §4 step 2: F2-F6),
+plus F8/F10 since the same persisted session is what a redraft turn resumes."""
+
 from pathlib import Path
 
 from gamelan import (
@@ -27,10 +34,15 @@ from csagent.observability.tracing import turn_hooks
 
 
 def session_log_path(cfg: Config, case_id: str) -> Path:
+    """Path to this case's gamelan JSONL event log (F10), one file per
+    case ID under ``cfg.sessions_dir``."""
     return Path(cfg.sessions_dir) / f"{case_id}.jsonl"
 
 
 def user_message(text: str) -> dict:
+    """Build the user-turn event data ``run_turn`` expects: a ``parts`` list
+    in gamelan's message shape, with token counts left at 0 (the provider
+    fills in real usage on the response, not the request)."""
     return {"role": "user", "parts": [{"kind": "text", "text": text}], "input_tokens": 0, "output_tokens": 0}
 
 
@@ -93,6 +105,14 @@ def load_or_create_runner(case: Case, router: Router, cfg: Config, outbound_chec
 
 
 def extract_last_text(runner: SessionRunner) -> str:
+    """Pull the assistant's draft text out of the last message in the
+    runner's folded state, after a turn completes.
+
+    Handles two message shapes because this runs against both the scripted
+    LLM double used in tests (gamelan's ``parts: [{"kind":"text",...}]``) and
+    a real provider via LiteLLM (an OpenAI/Anthropic-style ``content`` field:
+    a string, a single text-block dict, or a list of blocks). Concatenates
+    all text found across whichever shape is present."""
     messages = runner.get_state().get("messages") or []
     if not messages:
         return ""
@@ -128,7 +148,11 @@ def make_dispatch(router: Router, tools):
     and a list of result events is returned. Applied redaction flags accumulate
     on ``dispatch.redactions`` for the guardrail report."""
 
-    async def dispatch(request_type: str, request_data: dict):
+    async def dispatch(request_type: str, request_data: dict) -> list[tuple[str, dict]]:
+        """Resolve, dispatch, and redact one request. Always returns a list
+        of ``(tag, data)`` result events, whether the underlying source
+        streamed several (``ToolSource``) or returned a single tuple (the
+        scripted LLM double) — ``run_turn`` folds every entry in the list."""
         conn = router.resolve(request_type)
         if conn is None:
             raise LookupError(f"no source for {request_type}")
@@ -189,6 +213,16 @@ def make_dispatch(router: Router, tools):
 
 async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, judge_fn=None,
                          triage_fn=None) -> AgentResult:
+    """Workflow step 2 (F2): run one agent turn — triage the inbound email on
+    turn 1 only (F5), assemble tools/router, resume or create the persisted
+    session (F8, F10), drive the turn, then extract the draft, its citations
+    (F3), and a full guardrail report (deterministic rules + LLM judge +
+    tool-firewall/PII-redaction results, F4, F6) into an ``AgentResult``.
+
+    Hard-fail triage categories (spam/abuse/injection) short-circuit before
+    any tools or LLM run: the case escalates to manual review with no draft
+    attempted. ``llm_source``/``judge_fn``/``triage_fn`` let tests substitute
+    scripted doubles for the real LLM, judge, and triage classifier."""
     triage: TriageAnnotation | None = None
     if case.turn_count == 0:
         do_triage = triage_fn or (lambda s, b: classify_email(s, b, deps.cfg))

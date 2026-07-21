@@ -1,3 +1,7 @@
+"""Gold-set harness (F12): loads YAML fixtures, drives each one through the
+same `process_inbound`/`process_decision` pipeline the real workflow uses, and
+scores the outcome against the fixture's declarative `expect` block. Shared by
+the standalone runner (`evals/run.py`) and the pytest suite."""
 import tempfile
 from pathlib import Path
 
@@ -12,6 +16,11 @@ REQUIRED = ("id", "email", "expect")
 
 
 def load_fixtures(dir: str = "evals/fixtures") -> list[dict]:
+    """Load and shallow-validate every gold-set fixture YAML in `dir`, sorted
+    by filename (so numeric prefixes like `01_...` control run order). Raises
+    ValueError on a fixture missing one of the top-level REQUIRED keys or an
+    `email.from`/`subject`/`body` field, rather than letting a malformed
+    fixture fail obscurely later in `run_case`."""
     fixtures = []
     for path in sorted(Path(dir).glob("*.yaml")):
         data = yaml.safe_load(path.read_text())
@@ -23,12 +32,24 @@ def load_fixtures(dir: str = "evals/fixtures") -> list[dict]:
 
 
 def _to_eml(email: dict) -> str:
+    """Render a fixture's plain `from`/`subject`/`body` dict as a minimal raw
+    RFC 5322 message so it can be dropped through `send_email_fixture` exactly
+    like a real inbound email would be (F1)."""
     return (f"From: {email['from']}\r\nTo: support@aureliahome.example\r\n"
             f"Subject: {email['subject']}\r\nMessage-ID: <eval@example.com>\r\n"
             f"Content-Type: text/plain\r\n\r\n{email['body']}\r\n")
 
 
 async def run_case(fixture: dict, deps: Deps, **agent_kwargs) -> tuple[Case, AgentResult, list[dict]]:
+    """Drive one fixture through the real pipeline end to end: write its email
+    to a temp .eml, ingest it via `send_email_fixture`/`process_inbound`, then
+    replay any `post_decisions` (e.g. a reject-with-notes to exercise the F8
+    redraft loop) through `process_decision`. Returns the case re-fetched from
+    the store (so its post-decision state is current), the initial agent
+    turn's result (used for scoring the first draft), and one status/turn_count
+    snapshot per post-decision step. `agent_kwargs` (e.g. `llm_source`,
+    `judge_fn`, `triage_fn`) pass through to both pipeline calls unchanged, so
+    a test can substitute fakes for the live LLM/judge/triage."""
     with tempfile.NamedTemporaryFile("w", suffix=".eml", delete=False) as f:
         f.write(_to_eml(fixture["email"]))
     key = send_email_fixture(f.name, deps.cfg)
@@ -45,6 +66,14 @@ async def run_case(fixture: dict, deps: Deps, **agent_kwargs) -> tuple[Case, Age
 
 def evaluate(fixture: dict, case: Case, result: AgentResult, deps: Deps,
              post_states: list[dict] | None = None) -> list[str]:
+    """Score one `run_case` outcome against its fixture's `expect` block,
+    checking only the keys actually present in `expect` (each assertion is
+    opt-in per fixture). Every mismatch is collected rather than raised, so a
+    single case reports all of its discrepancies at once instead of stopping
+    at the first. Returns the list of human-readable failure messages — empty
+    means the case passed. `deps` is accepted for interface symmetry with the
+    rest of the harness but is unused here (all state needed is already on
+    `case`/`result`/`post_states`)."""
     e = fixture["expect"]
     post_states = post_states or []
     fails: list[str] = []
@@ -54,6 +83,8 @@ def evaluate(fixture: dict, case: Case, result: AgentResult, deps: Deps,
     scores = {r.name: r for r in result.guardrail_report.results}
 
     def check(cond, msg):
+        """Record `msg` as a failure unless `cond` holds; the accumulator
+        every assertion below in `evaluate` funnels through."""
         if not cond:
             fails.append(msg)
 

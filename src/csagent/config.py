@@ -1,13 +1,28 @@
+"""Central runtime configuration for csagent: LocalStack endpoints, table/bucket
+names, and the LLM/embedding provider settings shared by every package
+(ingress, workflow, agent, guardrails, retrieval, stores, egress, observability,
+review_ui). Every field is overridable via environment variable so the same
+code runs in tests, the eval harness, and the interactive demo without edits."""
+
 import os
 from dataclasses import dataclass, field
 
 
 def _env(name: str, default: str) -> str:
+    """Read an env var with a default, isolating os.environ access so Config's
+    field factories stay one-liners."""
     return os.environ.get(name, default)
 
 
 @dataclass
 class Config:
+    """All tunable settings for a csagent run: LocalStack endpoint/region, the
+    chat LLM provider + model ids (Anthropic direct vs Bedrock), the Bedrock
+    embedding model, and the on-disk/S3/DynamoDB/EventBridge resource names
+    used throughout the simulated-AWS stack. A bare ``Config()`` reads current
+    env vars, so constructing it fresh per call (rather than caching a
+    singleton) is deliberate and cheap."""
+
     aws_endpoint_url: str = field(default_factory=lambda: _env("AWS_ENDPOINT_URL", "http://localhost:4566"))
     aws_region: str = "us-east-1"
     bedrock_region: str = field(default_factory=lambda: _env("BEDROCK_REGION", "us-east-1"))
@@ -32,7 +47,7 @@ class Config:
 
 
 def chat_model(cfg: Config | None = None) -> str:
-    """LiteLLM model string for the configured chat provider (I0/provider-switch).
+    """LiteLLM model string for the configured chat provider.
 
     'anthropic' -> the direct Anthropic Messages API (needs ANTHROPIC_API_KEY);
     'bedrock'   -> Amazon Bedrock (needs AWS creds + model access). Embeddings do
@@ -46,6 +61,10 @@ def chat_model(cfg: Config | None = None) -> str:
 
 
 def aws_client(service: str, cfg: Config | None = None):
+    """boto3 client pointed at LocalStack, not real AWS: fixed dummy
+    credentials and ``cfg.aws_endpoint_url`` are enough since LocalStack
+    doesn't check them. Used for S3, DynamoDB, EventBridge, and SES — every
+    simulated-AWS resource except Bedrock, which needs the real endpoint."""
     import boto3
 
     cfg = cfg or Config()
@@ -59,6 +78,9 @@ def aws_client(service: str, cfg: Config | None = None):
 
 
 def bedrock_client(cfg: Config | None = None):
+    """boto3 client for the real Bedrock runtime (region only, no LocalStack
+    endpoint override) — used for Titan embeddings, which always go through
+    Bedrock regardless of ``llm_provider``."""
     import boto3
 
     cfg = cfg or Config()

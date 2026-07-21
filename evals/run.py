@@ -1,4 +1,7 @@
-"""Standalone gold-set runner with markdown report."""
+"""Standalone gold-set runner with markdown report (F12). Runs every fixture
+in evals/fixtures against the real pipeline via `evals.harness`, writes
+data/eval_results.json and data/eval_report.md, and exits 0 regardless of how
+many gold cases fail — gold-set pass rate is a tracked metric, not a CI gate."""
 import asyncio
 import json
 import time
@@ -10,6 +13,13 @@ from evals.harness import evaluate, load_fixtures, run_case
 
 
 async def main() -> int:
+    """Run every gold fixture end to end, write the JSON results and markdown
+    report to `data/`, and print a one-line PASS/FAIL summary per case as it
+    completes. A fixture that raises (harness/infra error, not an assertion
+    mismatch) is caught and recorded as an `exception:` failure rather than
+    aborting the whole run, so one broken case doesn't hide the rest. Always
+    returns 0 (see module docstring) — only an uncaught exception here would
+    fail the process."""
     deps = Deps.default()
     results = []
     for fixture in load_fixtures():

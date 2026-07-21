@@ -37,8 +37,9 @@ def ingest_case(key: str, message_id: str, deps: Deps) -> Case | None:
 def handle_inbound_notification(detail: dict, deps: Deps) -> Case | None:
     """Handle one control-path notification `{bucket, key, message_id}`: ingest
     idempotently, then (if new) start the durable workflow, which runs to the
-    first human-review wait. Returns the queued/escalated Case, or None on a
-    duplicate delivery."""
+    first human-review wait (or straight through to `manual` if the turn
+    escalates). Returns the queued/escalated Case, or None on a duplicate
+    delivery."""
     from csagent.workflow.durable import start_case_sync
 
     case = ingest_case(detail["key"], detail["message_id"], deps)

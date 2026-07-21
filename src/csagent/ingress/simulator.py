@@ -1,3 +1,7 @@
+"""CLI (F1 Ingest): simulates the SES inbound receipt rule by writing an
+.eml fixture to S3 and publishing the matching EventBridge notification.
+Invoke as ``python -m csagent.ingress.simulator <path-to-fixture>``."""
+
 import json
 import sys
 import uuid

@@ -1,3 +1,7 @@
+"""Observability: minimal JSONL metrics sink (F11). Appends one row per
+case-level event (queued/decided) so outcomes are queryable offline without
+standing up an OTel collector."""
+
 import json
 from pathlib import Path
 

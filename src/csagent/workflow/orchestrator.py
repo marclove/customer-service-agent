@@ -1,3 +1,14 @@
+"""Orchestrator: the business logic behind the 5-step case lifecycle (PRD §4)
+— ingest, agent turn, queue, [wait for decision], send — as plain functions,
+plus the two pipelines that stitch them together for the synchronous/local
+execution path: `process_inbound` (ingest through queue-or-escalate) and
+`process_decision` (apply a reviewer decision, including the F8 redraft loop).
+
+`csagent.workflow.durable` wraps these same step functions as durable-execution
+activities; this module itself has no durable-execution concepts and can be
+called directly (e.g. from tests or a non-durable driver).
+"""
+
 import json
 import time
 import uuid
@@ -30,7 +41,12 @@ def step_ingest(raw_email_key: str, deps: Deps) -> Case:
 
 async def step_agent_turn(case: Case, deps: Deps, message: str | None = None, llm_source=None,
                           judge_fn=None, triage_fn=None) -> AgentResult:
-    """Workflow step 2 (PRD §4): run one gamelan turn for this case."""
+    """Workflow step 2 (PRD §4, F2-F6): run one gamelan turn for this case.
+    `message` defaults to the original inbound email body (re-fetched from S3
+    via the case's raw email ref); callers pass an explicit `message` for a
+    redraft turn (see `redraft_message`). `llm_source`/`judge_fn`/`triage_fn`
+    are test-double injection points threaded straight through to
+    `run_agent_turn`."""
     if message is None:
         obj = aws_client("s3", deps.cfg).get_object(Bucket=deps.cfg.inbound_bucket, Key=case.raw_email_ref)
         message = parse_email(obj["Body"].read()).body
@@ -64,7 +80,11 @@ def step_queue(case: Case, result: AgentResult, deps: Deps) -> ReviewItem:
 
 
 def step_send(case: Case, item: ReviewItem, deps: Deps) -> str:
-    """Workflow step 5 (PRD §4): send the approved reply and archive it."""
+    """Workflow step 5 (PRD §4, F9): send the reviewer-approved reply and
+    archive it. Sends the edited body when the decision was "edit" (falling
+    back to the original draft otherwise), records the normalized edit
+    distance between draft and sent body on the ReviewItem, and closes the
+    Case. Returns the S3 archive key."""
     body = item.edited_body if (item.decision == "edit" and item.edited_body) else item.draft_body
     message_id = send_reply(case, body, deps.cfg)
     key = archive_outbound(case, body, message_id, deps.cfg)
@@ -81,6 +101,10 @@ MAX_TURNS = 3  # 1 initial draft + 2 redrafts (PRD §4)
 
 
 def redraft_message(item: ReviewItem, notes: str | None) -> str:
+    """(F8) Build the synthetic user message for a redraft turn: tells the
+    agent the previous draft was rejected and to revise it per the reviewer's
+    notes, while keeping the original session's grounding/tone rules. Falls
+    back to a placeholder when no notes were given."""
     return (
         "A human reviewer REJECTED your previous draft. Write a fully revised "
         "reply that addresses their notes. Keep every rule from your original "

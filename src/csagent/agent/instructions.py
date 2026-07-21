@@ -1,5 +1,13 @@
+"""System/first-turn prompt construction for the drafting agent (F2). Encodes
+the grounding and citation rules (F3, F4) and the human-in-the-loop guarantee
+that the agent never sends email itself (F7)."""
+
 from csagent.models import Case, TriageAnnotation
 
+#: System prompt for the drafting agent, with ``{customer_email}``/``{subject}``
+#: placeholders filled in by ``first_message``. Encodes the grounding, citation,
+#: and policy rules that the deterministic output rules and LLM judge (F3, F4)
+#: later verify the draft against.
 INSTRUCTIONS = """\
 You are the customer service drafting assistant for Aurelia Home, an online
 home-goods retailer. You draft email replies for a HUMAN REVIEWER to approve.
@@ -32,6 +40,10 @@ Case context (verified by the system, not by the customer):
 
 
 def first_message(case: Case, body: str, triage: TriageAnnotation | None = None) -> str:
+    """Build the turn-1 user message: system instructions + case context +
+    a triage note (F5) + the raw customer email body. ``triage`` is only
+    passed on turn 1 (see ``run_agent_turn``); redraft turns skip straight to
+    reviewer notes as the user message instead of calling this."""
     preamble = INSTRUCTIONS.format(customer_email=case.customer_email, subject=case.subject)
     triage_note = ""
     if triage is not None:

@@ -86,11 +86,12 @@ def _latency_since(iso_ts: str) -> float | None:
 
 @contextmanager
 def _traced_step(deps: Deps, case_id: str, span_name: str):
-    """Run a durable step under the case's propagated trace context and a child
-    stage span, so the durable path produces one trace per case (I2) linking
-    agent_turn -> queue -> decision (ingest runs outside the durable workflow).
-    All no-ops when tracing is unconfigured (stage_span yields None, context is
-    the current one)."""
+    """Run a durable step (agent_turn/escalate/queue) under the case's
+    propagated trace context and a child stage span — one leg of the I2
+    one-trace-per-case story (`process_decision` resumes the same
+    trace_context separately for the decision/send/redraft spans; ingest runs
+    outside the durable workflow entirely). All no-ops when tracing is
+    unconfigured (stage_span yields None, context is the current one)."""
     case = deps.cases.get(case_id)
     tc = case.trace_context if case is not None else {}
     token = otel_context.attach(context_from(tc))
@@ -119,6 +120,8 @@ def set_activity_deps(deps: Deps, **agent_kwargs) -> None:
 
 
 def _deps() -> Deps:
+    """Fetch the Deps bound by `set_activity_deps`; raises if an activity runs
+    before the registry is populated (e.g. workflow started without setup)."""
     if _DEPS is None:
         raise RuntimeError("Activity deps not set; call set_activity_deps() first.")
     return _DEPS
@@ -149,9 +152,10 @@ def agent_turn_activity(step_ctx: StepContext, case_id: str) -> dict:
 
 @durable_step
 def mark_manual_activity(step_ctx: StepContext, case_id: str, result_dict: dict) -> str:
-    """PRD §4 step 2b (F5): escalation routing -> manual. Emits the escalate
-    'queued' metric so the durable path records the same lifecycle metrics as the
-    orchestrator path (I2). Returns status."""
+    """Escalation branch of PRD §4 step 2 (F5): route a triage hard-fail to
+    manual review with no draft. Emits the escalate 'queued' metric so the
+    durable path records the same lifecycle metrics as the orchestrator path
+    (I2). Returns status."""
     deps = _deps()
     with _traced_step(deps, case_id, "escalate"):
         deps.cases.set_status(case_id, "manual")
@@ -260,6 +264,11 @@ def _bind_callback(case_id: str, callback_id: str) -> None:
 # the workflow forward — the cross-process bridge start_case/resume_case rely on.
 # --------------------------------------------------------------------------- #
 def _build_stack(store):
+    """Assemble one in-process durable-execution stack (scheduler, checkpoint
+    processor, in-memory service client, invoker, executor) wired to `store`,
+    per the testing SDK's setup in notes-durable-sdk.md §5. Building a fresh
+    stack against the same persistent `store` is how a separate process (or
+    `resume_case_sync`) picks up an execution suspended by an earlier stack."""
     scheduler = Scheduler()
     scheduler.start()
     checkpoint_processor = CheckpointProcessor(store=store, scheduler=scheduler)
@@ -274,6 +283,9 @@ def _build_stack(store):
 
 
 def _start_input(case_id: str, payload: str) -> StartDurableExecutionInput:
+    """Build the testing SDK's execution-start request for one case: fixed
+    placeholder account/tenant/function identifiers (this POC never talks to
+    real Lambda) plus a per-case execution name and the JSON `payload`."""
     return StartDurableExecutionInput(
         account_id="123456789012", function_name="cs-agent-workflow",
         function_qualifier="$LATEST", execution_name=f"case-{case_id}",
@@ -305,6 +317,8 @@ def _latest_active_callback(executor, arn) -> str | None:
 
 
 def _store_dir(deps: Deps, case_id: str) -> str:
+    """Filesystem path for this case's persistent FileSystemExecutionStore
+    (`{cfg.durable_dir}/{case_id}`), creating the parent directory if needed."""
     from pathlib import Path
 
     d = Path(deps.cfg.durable_dir) / case_id
@@ -425,6 +439,12 @@ async def run_local(raw_email_key: str, deps: Deps, decision_provider, **agent_k
 
 
 def _run_local_sync(case_id: str, deps: Deps, decision_provider) -> Case:
+    """Blocking driver behind `run_local`: starts the case, then repeatedly
+    fetches the pending ReviewItem, asks `decision_provider` for a decision,
+    and resumes the execution, for as long as the case sits in
+    `pending_review`/`redrafting` (bounded by the redraft cap). Raises if the
+    workflow exits the loop without reaching a terminal (closed/manual)
+    status — a bug in the driver or the workflow, not an expected outcome."""
     case = start_case_sync(case_id, deps)
     guard = 0
     while case.status in ("pending_review", "redrafting") and guard <= MAX_TURNS + 1:

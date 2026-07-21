@@ -1,3 +1,8 @@
+"""Deterministic output-rule layer of the draft guardrail (F3, F4; PRD §11):
+regex/length/vocabulary checks run against the finished draft before the LLM
+judge. These are cheap, non-LLM checks — no network call, fully
+reproducible — so they run on every draft regardless of judge availability."""
+
 import re
 
 from csagent.models import Citation, GuardrailCheckResult
@@ -18,6 +23,14 @@ MIN_CHARS, MAX_CHARS = 200, 2500
 
 
 def run_output_rules(draft: str, citations: list[Citation], inquiry_language: str | None = None) -> list[GuardrailCheckResult]:
+    """Run every deterministic output rule against a finished draft and
+    return one ``GuardrailCheckResult`` per rule (F3, F4): citations present,
+    no unauthorized remedy promises, length within bounds, no competitor
+    mentions, and reply language matching the inquiry (English-only replies
+    for this POC, so any non-English inquiry fails ``language_match`` and
+    relies on reviewer judgment). ``inquiry_language`` is ``None`` when triage
+    didn't run (e.g. a redraft turn), in which case that check passes
+    automatically rather than penalizing a draft for missing information."""
     results = []
     lower = draft.lower()
 

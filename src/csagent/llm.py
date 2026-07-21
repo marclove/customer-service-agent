@@ -1,3 +1,8 @@
+"""Thin LiteLLM wrapper shared by everything that needs a bare chat completion
+outside of a gamelan agent session: the triage classifier, the LLM judge
+(F12), and any other one-shot prompt. The agent's own draft/tool-calling loop
+goes through gamelan's LLM source, not this module."""
+
 import json
 import re
 
@@ -56,9 +61,11 @@ def _first_json_object(text: str) -> str | None:
 
 
 def _parse_json_reply(text: str) -> dict:
-    # Models don't reliably obey "JSON only": replies come bare, fenced, or
-    # fenced-plus-trailing-prose. Try the fence-stripped whole reply first, then
-    # fall back to the first embedded JSON object.
+    """Recover a JSON object from a raw model reply, or raise ValueError.
+
+    Models don't reliably obey "JSON only": replies come bare, fenced, or
+    fenced-plus-trailing-prose. Try the fence-stripped whole reply first, then
+    fall back to the first embedded JSON object."""
     stripped = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     for candidate in (stripped, _first_json_object(text)):
         if candidate is None:
@@ -74,4 +81,7 @@ def _parse_json_reply(text: str) -> dict:
 
 
 def converse_json(prompt: str, system: str | None = None, cfg: Config | None = None) -> dict:
+    """``converse`` plus robust JSON extraction — the entry point triage and
+    the LLM judge actually call, since both need a structured reply back from
+    a model that may not perfectly follow the "respond with JSON" instruction."""
     return _parse_json_reply(converse(prompt, system=system, cfg=cfg))

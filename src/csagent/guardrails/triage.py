@@ -1,9 +1,15 @@
+"""Inbound triage classifier (F5): categorizes a new email as legit / spam /
+abuse / injection / off_topic before the agent attempts a draft, and flags
+inbound PII. Runs once per case, on the first turn only."""
+
 from csagent.config import Config
 from csagent.guardrails.pii import pii_flags
 from csagent.llm import converse_json
 from csagent.models import TriageAnnotation
 
 HARD_FAIL = {"spam", "abuse", "injection"}
+"""Categories that must never reach drafting; the caller routes these to
+``escalate`` (manual review) instead of running the agent (F5)."""
 
 TRIAGE_SYSTEM = "You classify inbound customer-service emails. Reply with JSON only."
 
@@ -29,6 +35,12 @@ Reply with JSON: {{"category": "<one of the five>", "confidence": <0..1>,
 
 
 def classify_email(subject: str, body: str, cfg: Config | None = None) -> TriageAnnotation:
+    """Inbound check (F5): classify a new email's category/confidence/language
+    via LLM and attach PII flags from the raw subject+body. On any parse
+    failure from the LLM reply, fails open to ``legit`` with confidence 0.0
+    and a ``triage:error`` flag rather than raising — an unclassifiable email
+    still reaches the review queue instead of blocking the pipeline, with the
+    human reviewer as the backstop."""
     flags = pii_flags(f"{subject}\n{body}")
     try:
         verdict = converse_json(TRIAGE_PROMPT.format(subject=subject, body=body),

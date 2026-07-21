@@ -1,3 +1,8 @@
+"""One-time setup of the simulated-AWS resources csagent needs: creates the
+DynamoDB(-local) tables, S3 buckets, and EventBridge bus against LocalStack.
+Run standalone (``python -m csagent.bootstrap``) before first use of ingress,
+stores, or egress against a fresh LocalStack instance."""
+
 from csagent.config import Config, aws_client
 
 TABLES = ["cs-cases", "cs-review-items", "cs-customers", "cs-orders", "cs-processed-messages"]
@@ -11,6 +16,9 @@ KEY_ATTR = {
 
 
 def bootstrap_local(cfg: Config | None = None) -> None:
+    """Idempotently create the DynamoDB tables, S3 buckets, and EventBridge
+    bus this POC needs, skipping anything that already exists so it's safe to
+    call on every startup, not just once."""
     cfg = cfg or Config()
     ddb = aws_client("dynamodb", cfg)
     existing = ddb.list_tables()["TableNames"]
