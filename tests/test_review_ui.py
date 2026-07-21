@@ -2,14 +2,39 @@ import pytest
 from fastapi.testclient import TestClient
 
 from csagent.review_ui.app import create_app
-from tests.test_review_queue import deps, legit, queue_one
+from csagent.deps import Deps
+from tests.test_review_queue import legit, queue_one
+from tests.test_agent_turn import StubRetriever
 
 pytestmark = pytest.mark.localstack
 
 
 @pytest.fixture
-def client(deps):
-    return TestClient(create_app(deps)), deps
+def client(localstack, tmp_path):
+    d = Deps.default()
+    d.cfg.sessions_dir = str(tmp_path)
+    d.retriever = StubRetriever()
+
+    # Clear all pending reviews for a clean slate
+    for item in list(d.reviews.list_pending()):
+        item.status = 'archived'
+        d.reviews.put(item)
+
+    return TestClient(create_app(d)), d
+
+
+async def test_queue_empty_state(client):
+    tc, _ = client
+    page = tc.get("/").text
+    assert "Queue is clear" in page
+
+
+async def test_queue_shows_risk_and_triage(client):
+    tc, deps = client
+    await queue_one(deps)
+    page = tc.get("/").text
+    assert "badge-" in page      # a risk badge rendered
+    assert "legit" in page       # triage chip category
 
 
 async def test_queue_lists_pending_with_flags(client):
