@@ -10,7 +10,8 @@ pytestmark = pytest.mark.localstack
 
 
 def fake_judge(draft, evidence):
-    return GuardrailCheckResult(name="groundedness", passed=True, score=1.0)
+    return [GuardrailCheckResult(name="groundedness", passed=True, score=1.0),
+            GuardrailCheckResult(name="tone", passed=True, score=1.0)]
 
 
 class StubRetriever:
@@ -41,7 +42,12 @@ async def test_agent_uses_tools_and_drafts(deps):
     deps.cases.put(case)
     llm = ScriptedLlmSource(script=[
         [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
-        [text_part("Your walnut side table shipped via UPS and was last seen in Denver [1].")],
+        [text_part(
+            "Your walnut side table shipped via UPS and was last seen in Denver [1]. "
+            "It is on track to arrive within the standard delivery window, and we'll "
+            "keep you posted if anything changes along the way. Thanks so much for "
+            "your patience while it's in transit, Dana."
+        )],
     ])
     result = await run_agent_turn(case, "Hi, where is my order O-1001?", deps, llm_source=llm,
                                   judge_fn=fake_judge)
@@ -52,6 +58,9 @@ async def test_agent_uses_tools_and_drafts(deps):
     assert [c.marker for c in result.citations] == ["[1]"]
     assert result.citations[0].source_id == "lookup_order:O-1001"
     assert result.guardrail_report.needs_attention is False
+    names = {r.name for r in result.guardrail_report.results}
+    assert {"citations_present", "no_promises", "length_bounds",
+            "no_competitors", "language_match", "groundedness", "tone"} <= names
 
 
 async def test_session_log_is_persisted(deps):

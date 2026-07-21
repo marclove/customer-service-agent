@@ -15,7 +15,8 @@ from csagent.agent.instructions import first_message
 from csagent.agent.tools import build_tool_source
 from csagent.config import Config
 from csagent.deps import Deps
-from csagent.guardrails.judge import judge_groundedness
+from csagent.guardrails.judge import judge_groundedness, judge_tone
+from csagent.guardrails.output_rules import run_output_rules
 from csagent.guardrails.report import assemble_report
 from csagent.models import AgentResult, Case, Citation
 
@@ -97,7 +98,8 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, 
     deps.cases.increment_turn(case.case_id)
     draft = extract_last_text(runner)
     citations = extract_citations(draft, evidence)
-    judge = judge_fn or (lambda d, ev: judge_groundedness(d, ev, deps.cfg))
-    report = assemble_report([judge(draft, evidence)])
+    judge = judge_fn or (lambda d, ev: [judge_groundedness(d, ev, deps.cfg), judge_tone(d, deps.cfg)])
+    rule_results = run_output_rules(draft, citations, inquiry_language=None)  # F5 threads triage language
+    report = assemble_report(rule_results + judge(draft, evidence))
     return AgentResult(outcome="draft", draft_body=draft, citations=citations,
                        guardrail_report=report, tool_trace=trace)

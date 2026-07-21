@@ -14,7 +14,8 @@ def NullLlm():
 
 
 def fake_judge(draft, evidence):
-    return GuardrailCheckResult(name="groundedness", passed=True, score=1.0)
+    return [GuardrailCheckResult(name="groundedness", passed=True, score=1.0),
+            GuardrailCheckResult(name="tone", passed=True, score=1.0)]
 
 
 async def test_process_inbound_creates_case(localstack):
