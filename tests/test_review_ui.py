@@ -92,3 +92,10 @@ def test_static_assets_served(client):
     resp = tc.get("/static/pico.min.css")
     assert resp.status_code == 200
     assert len(resp.text) > 1000
+
+
+def test_diff_and_decision_scripts_served(client):
+    tc, _ = client
+    assert tc.get("/static/diff.js").status_code == 200
+    assert "csRenderDiff" in tc.get("/static/diff.js").text
+    assert tc.get("/static/decision.js").status_code == 200
