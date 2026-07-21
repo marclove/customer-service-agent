@@ -119,10 +119,12 @@ Add one field to `ReviewItem` (`src/csagent/models.py`):
 triage: TriageAnnotation | None = None
 ```
 
-Set `triage=result.triage` at the two `ReviewItem` construction sites:
-`workflow/orchestrator.py::step_queue` and the durable path in
-`workflow/durable.py`. Additive and optional — no store migration (fixtures and
-the DynamoDB store round-trip JSON, and the field defaults to `None`).
+Set `triage=result.triage` at the single `ReviewItem` construction site,
+`workflow/orchestrator.py::step_queue` — the durable path (`durable.py::
+queue_activity`) reuses `step_queue`, so no separate change is needed there.
+Additive and optional — no store migration (the DynamoDB store round-trips whole
+models via `model_dump_json()`/`model_validate_json()`, and the field defaults to
+`None`).
 
 ## Data flow (unchanged except triage)
 
@@ -179,6 +181,6 @@ POC.
 - `src/csagent/review_ui/app.py` — mount `StaticFiles`; add the `risk_level`
   helper (as a template filter or small sibling module).
 - `src/csagent/models.py` — add `ReviewItem.triage`.
-- `src/csagent/workflow/orchestrator.py`, `src/csagent/workflow/durable.py` —
-  copy `triage` into the `ReviewItem`.
+- `src/csagent/workflow/orchestrator.py` — copy `triage` into the `ReviewItem`
+  in `step_queue` (the durable path reuses it, so no `durable.py` change).
 - `tests/test_review_ui.py` (+ possibly a small helper test module) — new tests.
