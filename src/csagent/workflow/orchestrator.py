@@ -1,9 +1,10 @@
 import uuid
 
+from csagent.agent.session import run_agent_turn
 from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.parser import parse_email
-from csagent.models import Case
+from csagent.models import AgentResult, Case
 
 
 def step_ingest(raw_email_key: str, deps: Deps) -> Case:
@@ -20,8 +21,17 @@ def step_ingest(raw_email_key: str, deps: Deps) -> Case:
     return case
 
 
-async def process_inbound(raw_email_key: str, deps: Deps) -> Case:
-    """Inbound pipeline. F1: ingest only. F2 adds the agent turn, F5 escalate
-    routing, F7 the review queue step. F10 wraps this in durable execution."""
+async def step_agent_turn(case: Case, deps: Deps, message: str | None = None, llm_source=None) -> AgentResult:
+    """Workflow step 2 (PRD §4): run one gamelan turn for this case."""
+    if message is None:
+        obj = aws_client("s3", deps.cfg).get_object(Bucket=deps.cfg.inbound_bucket, Key=case.raw_email_ref)
+        message = parse_email(obj["Body"].read()).body
+    return await run_agent_turn(case, message, deps, llm_source=llm_source)
+
+
+async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None) -> tuple[Case, AgentResult]:
+    """Inbound pipeline: ingest → agent turn. (F5 adds escalate routing,
+    F7 adds the review-queue step. F10 wraps this in durable execution.)"""
     case = step_ingest(raw_email_key, deps)
-    return case
+    result = await step_agent_turn(case, deps, llm_source=llm_source)
+    return case, result
