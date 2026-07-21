@@ -5,7 +5,7 @@ from csagent.agent.session import run_agent_turn
 from csagent.config import aws_client
 from csagent.deps import Deps
 from csagent.ingress.parser import parse_email
-from csagent.models import AgentResult, Case, ReviewItem
+from csagent.models import AgentResult, Case, ReviewDecision, ReviewItem
 
 
 def step_ingest(raw_email_key: str, deps: Deps) -> Case:
@@ -69,3 +69,23 @@ async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge
         return case, result
     step_queue(case, result, deps)
     return case, result
+
+
+async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
+                           edited_body: str | None = None, notes: str | None = None,
+                           callback_token: str | None = None, **agent_kwargs) -> Case:
+    """Decision pipeline (PRD §4 step 5). v1: approve/edit close, reject →
+    manual. F8 replaces the reject branch with the redraft loop; F9 replaces
+    the close branch with send+archive. F10 turns this into the durable-wait
+    callback handler."""
+    item = deps.reviews.get(case_id)
+    if item is None:
+        raise KeyError(case_id)
+    if callback_token is not None and callback_token != item.callback_token:
+        raise ValueError("callback token mismatch")
+    deps.reviews.record_decision(case_id, decision, edited_body, notes)
+    if decision in ("approve", "edit"):
+        deps.cases.set_status(case_id, "closed")   # F9: send + archive first
+    else:
+        deps.cases.set_status(case_id, "manual")   # F8: redraft loop instead
+    return deps.cases.get(case_id)
