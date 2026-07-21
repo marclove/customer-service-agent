@@ -1,0 +1,12 @@
+services:
+  localstack:
+    # Pinned to a community-edition release: the "latest" tag (2026.6.3 at time of
+    # writing) resolves to a Pro-only build that exits immediately without a
+    # LOCALSTACK_AUTH_TOKEN. See F1 task-1 report for details.
+    image: localstack/localstack:4.14.0
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,dynamodb,events,ses
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
