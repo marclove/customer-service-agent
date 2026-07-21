@@ -17,6 +17,7 @@ class Config:
     embed_model_id: str = field(default_factory=lambda: _env("EMBED_MODEL_ID", "amazon.titan-embed-text-v2:0"))
     sessions_dir: str = "./sessions"
     vector_db_path: str = "./data/kb.sqlite3"
+    metrics_path: str = "./data/metrics.jsonl"
     corpus_dir: str = "./corpus"
     inbound_bucket: str = "cs-inbound-emails"
     outbound_bucket: str = "cs-outbound-archive"

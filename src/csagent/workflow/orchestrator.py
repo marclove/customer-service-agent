@@ -1,5 +1,8 @@
 import json
+import time
 import uuid
+
+from opentelemetry import context as otel_context
 
 from csagent.agent.session import run_agent_turn
 from csagent.config import aws_client
@@ -7,6 +10,8 @@ from csagent.deps import Deps
 from csagent.egress.sender import archive_outbound, edit_distance, send_reply
 from csagent.ingress.parser import parse_email
 from csagent.models import AgentResult, Case, ReviewDecision, ReviewItem, now_iso
+from csagent.observability.metrics import record_case_metrics
+from csagent.observability.tracing import context_from, inject_context, stage_span
 
 
 def step_ingest(raw_email_key: str, deps: Deps) -> Case:
@@ -87,15 +92,36 @@ def redraft_message(item: ReviewItem, notes: str | None) -> str:
 async def process_inbound(raw_email_key: str, deps: Deps, llm_source=None, judge_fn=None,
                           triage_fn=None) -> tuple[Case, AgentResult]:
     """Inbound pipeline: ingest → agent turn → escalate routing (F5) → review queue (F7).
-    (F10 wraps this in durable execution.)"""
-    case = step_ingest(raw_email_key, deps)
-    result = await step_agent_turn(case, deps, llm_source=llm_source, judge_fn=judge_fn,
-                                   triage_fn=triage_fn)
-    if result.outcome == "escalate":
-        deps.cases.set_status(case.case_id, "manual")
+    (F10 wraps this in durable execution.)
+
+    F11: the whole pipeline runs under a root ``case`` span (a no-op unless
+    ``tracing.configure()`` was called). The propagation carrier is captured
+    right after ingest and stored on the case so ``process_decision`` — which
+    runs later, out-of-process from the reviewer's perspective — can resume
+    the same trace. A ``queued`` metrics event is always emitted, whether the
+    turn escalated straight to manual review or reached the review queue."""
+    started = time.monotonic()
+    with stage_span("case", raw_email_key):
+        with stage_span("ingest", raw_email_key):
+            case = step_ingest(raw_email_key, deps)
+        case.trace_context = inject_context()
+        deps.cases.put(case)
+        with stage_span("agent_turn", case.case_id):
+            result = await step_agent_turn(case, deps, llm_source=llm_source, judge_fn=judge_fn,
+                                           triage_fn=triage_fn)
+        if result.outcome == "escalate":
+            deps.cases.set_status(case.case_id, "manual")
+            record_case_metrics(case.case_id, "queued", cfg=deps.cfg, outcome="escalate",
+                                latency_s=round(time.monotonic() - started, 3),
+                                flags=result.triage.flags if result.triage else [])
+            return case, result
+        with stage_span("queue", case.case_id):
+            item = step_queue(case, result, deps)
+        record_case_metrics(case.case_id, "queued", cfg=deps.cfg, outcome="draft",
+                            latency_s=round(time.monotonic() - started, 3),
+                            flags=item.flags, needs_attention=result.guardrail_report.needs_attention,
+                            turn_count=deps.cases.get(case.case_id).turn_count)
         return case, result
-    step_queue(case, result, deps)
-    return case, result
 
 
 async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
@@ -104,26 +130,43 @@ async def process_decision(case_id: str, decision: ReviewDecision, deps: Deps,
     """Decision pipeline (PRD §4 step 5). approve/edit send+archive via
     step_send (F9) and close; reject runs the capped redraft loop (F8) on the
     same session, or routes to manual once MAX_TURNS is reached. F10 turns
-    this into the durable-wait callback handler."""
+    this into the durable-wait callback handler.
+
+    F11: resumes the trace captured on the case at ingest (``process_inbound``)
+    so the reviewer's decision — arriving later, via callback — lands as a
+    continuation of the same case trace rather than a disconnected one. Emits
+    a ``decided`` metrics event for every decision (approve/edit/reject),
+    whether it ends in send, redraft, or the MAX_TURNS manual escalation."""
     item = deps.reviews.get(case_id)
     if item is None:
         raise KeyError(case_id)
     if callback_token is not None and callback_token != item.callback_token:
         raise ValueError("callback token mismatch")
-    deps.reviews.record_decision(case_id, decision, edited_body, notes)
-    if decision in ("approve", "edit"):
-        item = deps.reviews.get(case_id)           # re-read: decision recorded
-        case = deps.cases.get(case_id)
-        step_send(case, item, deps)
-        return deps.cases.get(case_id)
 
     case = deps.cases.get(case_id)
-    if case.turn_count >= MAX_TURNS:
-        deps.cases.set_status(case_id, "manual")
-        return deps.cases.get(case_id)
+    token_ctx = otel_context.attach(context_from(case.trace_context))
+    try:
+        with stage_span("decision", case_id):
+            deps.reviews.record_decision(case_id, decision, edited_body, notes)
+            if decision in ("approve", "edit"):
+                item = deps.reviews.get(case_id)           # re-read: decision recorded
+                case = deps.cases.get(case_id)
+                with stage_span("send", case_id):
+                    step_send(case, item, deps)
+            elif case.turn_count >= MAX_TURNS:
+                deps.cases.set_status(case_id, "manual")
+            else:
+                deps.cases.set_status(case_id, "redrafting")
+                case = deps.cases.get(case_id)
+                with stage_span("redraft", case_id):
+                    result = await step_agent_turn(case, deps, message=redraft_message(item, notes),
+                                                   **agent_kwargs)
+                    step_queue(case, result, deps)
 
-    deps.cases.set_status(case_id, "redrafting")
-    case = deps.cases.get(case_id)
-    result = await step_agent_turn(case, deps, message=redraft_message(item, notes), **agent_kwargs)
-    step_queue(case, result, deps)
-    return deps.cases.get(case_id)
+        item = deps.reviews.get(case_id)
+        record_case_metrics(case_id, "decided", cfg=deps.cfg, decision=decision,
+                            edit_distance=item.edit_distance,
+                            turn_count=deps.cases.get(case_id).turn_count)
+        return deps.cases.get(case_id)
+    finally:
+        otel_context.detach(token_ctx)

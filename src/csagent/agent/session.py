@@ -24,6 +24,7 @@ from csagent.guardrails.report import assemble_report
 from csagent.guardrails.tool_args import ToolArgCheck
 from csagent.guardrails.triage import HARD_FAIL, classify_email
 from csagent.models import AgentResult, Case, Citation, GuardrailCheckResult, TriageAnnotation
+from csagent.observability.tracing import turn_hooks
 
 
 def session_log_path(cfg: Config, case_id: str) -> Path:
@@ -175,7 +176,7 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, 
     text = first_message(case, message, triage) if case.turn_count == 0 else message
     dispatch = make_dispatch(router, tools)
     events = await run_turn(runner, router, outbound_checks, "LlmResponse", user_message(text),
-                            dispatch=dispatch, check=make_check(tool_check))
+                            dispatch=dispatch, check=make_check(tool_check), hooks=turn_hooks())
     for pair in to_pairs(events):
         log.append(pair)
 

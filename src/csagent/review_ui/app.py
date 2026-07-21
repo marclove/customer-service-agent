@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
@@ -14,6 +15,9 @@ TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 def create_app(deps: Deps | None = None) -> FastAPI:
     deps = deps or Deps.default()
+    if os.environ.get("CSAGENT_TRACING") == "1":
+        from csagent.observability.tracing import configure
+        configure()
     app = FastAPI(title="Aurelia Home — Review Console")
 
     @app.get("/")
