@@ -39,7 +39,7 @@ def judge_groundedness(draft: str, evidence: list[Citation], cfg: Config | None 
     ev_text = "\n".join(f"{c.marker} ({c.source_id}) {c.snippet}" for c in evidence) or "(no evidence gathered)"
     try:
         verdict = converse_json(JUDGE_PROMPT.format(evidence=ev_text, draft=draft),
-                                system=JUDGE_SYSTEM, cfg=cfg)
+                                system=JUDGE_SYSTEM, cfg=cfg, component="judge")
         score = float(verdict.get("score", 0.0))
         unsupported = list(verdict.get("unsupported_claims", []))
         return GuardrailCheckResult(
@@ -76,7 +76,7 @@ def judge_tone(draft: str, cfg: Config | None = None) -> GuardrailCheckResult:
     guide = Path("corpus/tone-guide.md").read_text()
     try:
         verdict = converse_json(TONE_PROMPT.format(guide=guide, draft=draft),
-                                system=JUDGE_SYSTEM, cfg=cfg)
+                                system=JUDGE_SYSTEM, cfg=cfg, component="judge")
         score = float(verdict.get("score", 0.0))
         issues = list(verdict.get("issues", []))
         return GuardrailCheckResult(name="tone", passed=score >= 0.7, score=score,
