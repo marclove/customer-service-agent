@@ -76,3 +76,47 @@ def test_converse_uses_litellm_and_extracts_text():
     roles = [m["role"] for m in kwargs["messages"]]
     assert roles == ["system", "user"]
     assert kwargs["temperature"] == 0.0 and kwargs["drop_params"] is True
+
+
+from types import SimpleNamespace
+
+from csagent.llm import collect_usage
+
+
+def _fake_completion(content="pong", usage=SimpleNamespace(prompt_tokens=100, completion_tokens=20)):
+    fake = MagicMock()
+    fake.choices = [MagicMock()]
+    fake.choices[0].message.content = content
+    fake.usage = usage
+    return fake
+
+
+def test_converse_records_usage_when_collecting():
+    with patch("csagent.llm.litellm.completion", return_value=_fake_completion()):
+        with collect_usage() as collected:
+            converse("say pong", component="judge")
+            converse("say pong again", component="judge")
+            converse("classify", component="triage")
+    assert collected["judge"].input_tokens == 200
+    assert collected["judge"].output_tokens == 40
+    assert collected["triage"].total == 120
+
+
+def test_converse_without_collector_is_noop():
+    with patch("csagent.llm.litellm.completion", return_value=_fake_completion()):
+        assert converse("say pong") == "pong"
+
+
+def test_converse_missing_usage_records_nothing():
+    with patch("csagent.llm.litellm.completion", return_value=_fake_completion(usage=None)):
+        with collect_usage() as collected:
+            converse("say pong", component="judge")
+    assert collected == {}
+
+
+def test_collector_resets_after_exit():
+    with patch("csagent.llm.litellm.completion", return_value=_fake_completion()):
+        with collect_usage() as first:
+            converse("a", component="judge")
+        converse("b", component="judge")  # outside — must not land in `first`
+    assert first["judge"].input_tokens == 100

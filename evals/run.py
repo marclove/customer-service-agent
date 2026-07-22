@@ -12,6 +12,18 @@ from csagent.deps import Deps
 from evals.harness import evaluate, load_fixtures, run_case
 
 
+def aggregate_usage(results: list[dict]) -> dict[str, dict[str, int]]:
+    """Sum each component's token counts across per-case result rows (rows
+    from crashed cases may lack the ``usage`` key entirely)."""
+    totals: dict[str, dict[str, int]] = {}
+    for r in results:
+        for comp, u in (r.get("usage") or {}).items():
+            t = totals.setdefault(comp, {"input_tokens": 0, "output_tokens": 0})
+            t["input_tokens"] += u.get("input_tokens", 0)
+            t["output_tokens"] += u.get("output_tokens", 0)
+    return totals
+
+
 async def main() -> int:
     """Run every gold fixture end to end, write the JSON results and markdown
     report to `data/`, and print a one-line PASS/FAIL summary per case as it
@@ -29,10 +41,11 @@ async def main() -> int:
             failures = evaluate(fixture, case, result, deps, post_states)
             g = next((r.score for r in result.guardrail_report.results
                       if r.name == "groundedness"), None)
+            usage = {k: v.model_dump() for k, v in result.usage.items()}
         except Exception as e:  # a crash is a failure, not an abort
-            failures, g = [f"exception: {e!r}"], None
+            failures, g, usage = [f"exception: {e!r}"], None, {}
         results.append({"id": fixture["id"], "group": fixture.get("group", "?"),
-                        "failures": failures, "groundedness": g,
+                        "failures": failures, "groundedness": g, "usage": usage,
                         "latency_s": round(time.monotonic() - started, 1)})
         status = "PASS" if not failures else "FAIL"
         print(f"{status:4} {fixture['id']} ({results[-1]['latency_s']}s)")
@@ -54,6 +67,17 @@ async def main() -> int:
         avg = sum(r["groundedness"] for r in grounded) / len(grounded)
         lines += ["", f"Mean groundedness: {avg:.2f} "
                       f"(PRD §10 target: ≥0.90 grounded rate)"]
+    totals = aggregate_usage(results)
+    if totals:
+        lines += ["", "## Token Usage", "",
+                  "*Initial agent turns only — redraft turns from post_decisions are not included.*", "",
+                  "| Component | Input | Output | Total |", "|---|---|---|---|"]
+        for comp, t in sorted(totals.items()):
+            lines.append(f"| {comp} | {t['input_tokens']} | {t['output_tokens']} "
+                         f"| {t['input_tokens'] + t['output_tokens']} |")
+        gi = sum(t["input_tokens"] for t in totals.values())
+        go = sum(t["output_tokens"] for t in totals.values())
+        lines.append(f"| **total** | {gi} | {go} | {gi + go} |")
     lines += ["", "## Failures", ""]
     for r in results:
         for f in r["failures"]:

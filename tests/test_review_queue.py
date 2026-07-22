@@ -32,7 +32,7 @@ async def queue_one(deps):
     llm = ScriptedLlmSource(script=[
         [tool_call_part("c1", "lookup_order", {"order_id": "O-1001"})],
         [text_part("Sorry about the wait. Your table is in transit near Denver [1]." + PAD * 3)],
-    ])
+    ], input_tokens=10, output_tokens=5)
     return await process_inbound(key, deps, llm_source=llm, judge_fn=fake_judge, triage_fn=legit)
 
 
@@ -71,3 +71,10 @@ async def test_list_pending_oldest_first(deps):
     c2, _ = await queue_one(deps)
     pending_ids = [i.case_id for i in deps.reviews.list_pending()]
     assert pending_ids.index(c1.case_id) < pending_ids.index(c2.case_id)
+
+
+async def test_usage_reaches_review_item(deps):
+    case, result = await queue_one(deps)
+    item = deps.reviews.get(case.case_id)
+    assert result.usage["agent"].input_tokens == 20   # two dispatches × 10
+    assert item.usage == result.usage

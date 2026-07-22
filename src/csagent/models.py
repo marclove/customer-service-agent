@@ -124,6 +124,19 @@ class Citation(BaseModel):
     snippet: str
 
 
+class TokenUsage(BaseModel):
+    """Raw LLM token counts for one component of a turn (no cost math —
+    consumers do their own pricing). Attached per component ("agent",
+    "judge", "triage") on ``AgentResult.usage`` / ``ReviewItem.usage``."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
 class GuardrailCheckResult(BaseModel):
     """The pass/fail (plus optional score) outcome of a single guardrail
     check (e.g. one output rule, or the LLM judge) run against a draft."""
@@ -156,6 +169,7 @@ class AgentResult(BaseModel):
     guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
     tool_trace: list[dict] = Field(default_factory=list)
     triage: TriageAnnotation | None = None
+    usage: dict[str, TokenUsage] = Field(default_factory=dict)
 
 
 ReviewDecision = Literal["approve", "edit", "reject"]
@@ -180,6 +194,7 @@ class ReviewItem(BaseModel):
     guardrail_report: GuardrailReport = Field(default_factory=GuardrailReport)
     tool_trace: list[dict] = Field(default_factory=list)
     triage: TriageAnnotation | None = None
+    usage: dict[str, TokenUsage] = Field(default_factory=dict)
     flags: list[str] = Field(default_factory=list)
     callback_token: str
     status: Literal["pending_review", "decided"] = "pending_review"

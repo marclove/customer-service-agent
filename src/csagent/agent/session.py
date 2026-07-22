@@ -29,7 +29,8 @@ from csagent.guardrails.pii import redact_pii
 from csagent.guardrails.report import assemble_report
 from csagent.guardrails.tool_args import ToolArgCheck
 from csagent.guardrails.triage import HARD_FAIL, classify_email
-from csagent.models import AgentResult, Case, Citation, GuardrailCheckResult, TriageAnnotation
+from csagent.llm import collect_usage
+from csagent.models import AgentResult, Case, Citation, GuardrailCheckResult, TokenUsage, TriageAnnotation
 from csagent.observability.tracing import turn_hooks
 
 
@@ -61,6 +62,22 @@ def to_pairs(events) -> list[tuple[str, dict]]:
         for e in events
         if getattr(e, "type", None) == "event"
     ]
+
+
+def sum_llm_usage(pairs: list[tuple[str, dict]]) -> TokenUsage:
+    """Total the turn's LLM token usage from its folded event pairs. Each
+    provider dispatch ends in one ``LlmResponse`` event carrying
+    ``input_tokens``/``output_tokens`` (user-message events carry zeros, so a
+    straight sum over the tag is correct). This reads the same pairs we
+    persist to the JSONL log — deliberately NOT a TurnHook: gamelan 0.0.10
+    hands ``on_dispatch_end`` only the first event of a list dispatch, which
+    for a real provider is ``LlmContent`` without usage."""
+    usage = TokenUsage()
+    for tag, data in pairs:
+        if tag == "LlmResponse":
+            usage.input_tokens += int(data.get("input_tokens") or 0)
+            usage.output_tokens += int(data.get("output_tokens") or 0)
+    return usage
 
 
 def _build_router(case: Case, deps: Deps, trace: list[dict], evidence: list[Citation], llm_source=None):
@@ -205,6 +222,20 @@ def make_dispatch(router: Router, tools):
                         "content": redacted_blocks[0] if isinstance(content, dict) else redacted_blocks,
                     }
             out.append((tag, result))
+
+        # gamelan 0.0.10 workaround: run_turn hands TurnHooks (incl. the OTel
+        # hook) only the FIRST event of a list dispatch, but providers put
+        # usage on the LAST (LlmResponse). Copy the counts forward so LLM
+        # spans get gen_ai.usage.* attributes. Delete when upstream passes
+        # hooks the full result list. The extra keys ride into the event log;
+        # replay ignores them (see test_enriched_event_log_replays).
+        if request_type == "LlmRequest" and len(out) > 1:
+            final_tag, final_data = out[-1]
+            first_tag, first_data = out[0]
+            if final_tag == "LlmResponse":
+                out[0] = (first_tag, {**first_data,
+                                      "input_tokens": final_data.get("input_tokens", 0),
+                                      "output_tokens": final_data.get("output_tokens", 0)})
         return out
 
     dispatch.redactions = []
@@ -222,42 +253,52 @@ async def run_agent_turn(case: Case, message: str, deps: Deps, llm_source=None, 
     Hard-fail triage categories (spam/abuse/injection) short-circuit before
     any tools or LLM run: the case escalates to manual review with no draft
     attempted. ``llm_source``/``judge_fn``/``triage_fn`` let tests substitute
-    scripted doubles for the real LLM, judge, and triage classifier."""
-    triage: TriageAnnotation | None = None
-    if case.turn_count == 0:
-        do_triage = triage_fn or (lambda s, b: classify_email(s, b, deps.cfg))
-        triage = do_triage(case.subject, message)
-        if triage.category in HARD_FAIL:
-            return AgentResult(outcome="escalate", triage=triage)
+    scripted doubles for the real LLM, judge, and triage classifier.
 
-    trace: list[dict] = []
-    evidence: list[Citation] = []
-    router, tools = _build_router(case, deps, trace, evidence, llm_source)
+    The entire turn runs inside ``collect_usage()`` so per-component token
+    usage (agent/judge/triage) lands on the returned ``AgentResult.usage``."""
+    with collect_usage() as collected:
+        triage: TriageAnnotation | None = None
+        if case.turn_count == 0:
+            do_triage = triage_fn or (lambda s, b: classify_email(s, b, deps.cfg))
+            triage = do_triage(case.subject, message)
+            if triage.category in HARD_FAIL:
+                return AgentResult(outcome="escalate", triage=triage, usage=dict(collected))
 
-    tool_check = ToolArgCheck()
-    outbound_checks = [OutboundCheckEntry(request_type="ToolRequest", source_id="tools",
-                                          check=tool_check)]
-    runner, log = load_or_create_runner(case, router, deps.cfg, outbound_checks)
+        trace: list[dict] = []
+        evidence: list[Citation] = []
+        router, tools = _build_router(case, deps, trace, evidence, llm_source)
 
-    text = first_message(case, message, triage) if case.turn_count == 0 else message
-    dispatch = make_dispatch(router, tools)
-    events = await run_turn(runner, router, outbound_checks, "LlmResponse", user_message(text),
-                            dispatch=dispatch, hooks=turn_hooks())
-    for pair in to_pairs(events):
-        log.append(pair)
+        tool_check = ToolArgCheck()
+        outbound_checks = [OutboundCheckEntry(request_type="ToolRequest", source_id="tools",
+                                              check=tool_check)]
+        runner, log = load_or_create_runner(case, router, deps.cfg, outbound_checks)
 
-    deps.cases.increment_turn(case.case_id)
-    draft = extract_last_text(runner)
-    citations = extract_citations(draft, evidence)
-    judge = judge_fn or (lambda d, ev: [judge_groundedness(d, ev, deps.cfg), judge_tone(d, deps.cfg)])
-    rule_results = run_output_rules(draft, citations,
-                                    inquiry_language=triage.language if triage else None)
-    defense_results = [
-        GuardrailCheckResult(name="tool_firewall", passed=not tool_check.violations,
-                             details="; ".join(tool_check.violations)),
-        GuardrailCheckResult(name="pii_redaction", passed=not dispatch.redactions,
-                             details="; ".join(sorted(set(dispatch.redactions)))),
-    ]
-    report = assemble_report(rule_results + judge(draft, evidence) + defense_results)
-    return AgentResult(outcome="draft", draft_body=draft, citations=citations,
-                       guardrail_report=report, tool_trace=trace, triage=triage)
+        text = first_message(case, message, triage) if case.turn_count == 0 else message
+        dispatch = make_dispatch(router, tools)
+        events = await run_turn(runner, router, outbound_checks, "LlmResponse", user_message(text),
+                                dispatch=dispatch, hooks=turn_hooks())
+        pairs = to_pairs(events)
+        for pair in pairs:
+            log.append(pair)
+
+        deps.cases.increment_turn(case.case_id)
+        draft = extract_last_text(runner)
+        citations = extract_citations(draft, evidence)
+        judge = judge_fn or (lambda d, ev: [judge_groundedness(d, ev, deps.cfg), judge_tone(d, deps.cfg)])
+        rule_results = run_output_rules(draft, citations,
+                                        inquiry_language=triage.language if triage else None)
+        defense_results = [
+            GuardrailCheckResult(name="tool_firewall", passed=not tool_check.violations,
+                                 details="; ".join(tool_check.violations)),
+            GuardrailCheckResult(name="pii_redaction", passed=not dispatch.redactions,
+                                 details="; ".join(sorted(set(dispatch.redactions)))),
+        ]
+        report = assemble_report(rule_results + judge(draft, evidence) + defense_results)
+        usage = dict(collected)
+        agent_usage = sum_llm_usage(pairs)
+        if agent_usage.total:
+            usage["agent"] = agent_usage
+        return AgentResult(outcome="draft", draft_body=draft, citations=citations,
+                           guardrail_report=report, tool_trace=trace, triage=triage,
+                           usage=usage)

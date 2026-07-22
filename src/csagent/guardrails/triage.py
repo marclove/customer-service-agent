@@ -44,7 +44,7 @@ def classify_email(subject: str, body: str, cfg: Config | None = None) -> Triage
     flags = pii_flags(f"{subject}\n{body}")
     try:
         verdict = converse_json(TRIAGE_PROMPT.format(subject=subject, body=body),
-                                system=TRIAGE_SYSTEM, cfg=cfg)
+                                system=TRIAGE_SYSTEM, cfg=cfg, component="triage")
         return TriageAnnotation(category=verdict["category"],
                                 confidence=float(verdict.get("confidence", 0.0)),
                                 language=verdict.get("language", "en"), flags=flags)
