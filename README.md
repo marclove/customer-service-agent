@@ -1,39 +1,40 @@
-# Aurelia Home — Customer Service Agent
-
-I built this over about two days as a hands-on demonstration of how I take an
-applied-AI product from a blank repository to a running, reviewed, and
-observable system. The agent drafts customer-service email replies — but the
-point of the project is everything *around* the model: durable execution,
-retrieval grounding, layered guardrails, evaluations, and a cloud-native AWS
-architecture. I moved quickly by leaning heavily on generative-AI coding tools,
-while keeping the work disciplined with test-driven development, per-change code
-review, and gold-set evals — so speed didn't come at the cost of rigor or my own
-understanding of the system.
-
-**What it's meant to demonstrate:**
-
-- **Agentic systems built for production realities** — one durable execution per
-  case (crash-safe; no email lost or double-sent), grounded drafts with
-  traceable citations, and a single OpenTelemetry trace per case from ingest
-  through the human-review wait to send.
-- **Applied AI, done safely** — defense-in-depth guardrails (triage, a
-  tool-level injection firewall, PII redaction, deterministic rules, and
-  LLM-as-judge) plus a gold-set eval harness — targeting hallucination and
-  misuse directly rather than hoping the model behaves.
-- **Cloud-native, event-driven AWS architecture** — S3 + EventBridge ingestion,
-  DynamoDB, SES, and an AWS durable-execution workflow, each mapped to a named
-  production counterpart and developed locally against LocalStack.
-- **Rapid, AI-assisted zero-to-one delivery** — from empty repo to this system
-  in ~2 days by using AI coding tools effectively, without giving up
-  architectural control.
-- **Engineering discipline** — test-driven development, small well-reviewed
-  commits with a clean Git history, typed data contracts at every boundary, and
-  focused modules that are easy to reason about.
-
-The [architecture tour](docs/ARCHITECTURE.md) is the best place to see the design
-thinking; the [PRD](docs/PRD.md) shows how I scoped and specified it up front.
+> [!NOTE]
+> I built this over about two days as a hands-on demonstration of how I take an
+> applied-AI product from a blank repository to a running, reviewed, and
+> observable system. The agent drafts customer-service email replies — but the
+> point of the project is everything _around_ the model: durable execution,
+> retrieval grounding, layered guardrails, evaluations, and a cloud-native AWS
+> architecture. I moved quickly by leaning heavily on generative-AI coding tools,
+> while keeping the work disciplined with test-driven development, per-change code
+> review, and gold-set evals — so speed didn't come at the cost of rigor or my own
+> understanding of the system.
+>
+> **What it's meant to demonstrate:**
+>
+> - **Agentic systems built for production realities** — one durable execution per
+>   case (crash-safe; no email lost or double-sent), grounded drafts with
+>   traceable citations, and a single OpenTelemetry trace per case from ingest
+>   through the human-review wait to send.
+> - **Applied AI, done safely** — defense-in-depth guardrails (triage, a
+>   tool-level injection firewall, PII redaction, deterministic rules, and
+>   LLM-as-judge) plus a gold-set eval harness — targeting hallucination and
+>   misuse directly rather than hoping the model behaves.
+> - **Cloud-native, event-driven AWS architecture** — S3 + EventBridge ingestion,
+>   DynamoDB, SES, and an AWS durable-execution workflow, each mapped to a named
+>   production counterpart and developed locally against LocalStack.
+> - **Rapid prototyping; AI-assisted zero-to-one delivery** — from empty repo to
+>   this system in ~2 days by using AI coding tools effectively, without giving
+>   up architectural control.
+> - **Engineering discipline** — test-driven development, small well-reviewed
+>   commits with a clean Git history, typed data contracts at every boundary, and
+>   focused modules that are easy to reason about.
+>
+> The [architecture tour](docs/ARCHITECTURE.md) is the best place to see the design
+> thinking; the [PRD](docs/PRD.md) shows how I scoped and specified it up front.
 
 ---
+
+# Aurelia Home — Customer Service Agent
 
 An LLM-powered customer-service email agent that drafts **grounded,
 policy-compliant** replies and routes every one to a **human reviewer** before
@@ -63,7 +64,7 @@ email → ingest → agent draft (grounded, cited) → guardrails
 - **Every claim is grounded.** Drafts cite the knowledge-base passage or order
   lookup behind each statement; hallucinated citations are dropped and flagged.
 - **Layered guardrails.** Triage, a tool-level injection firewall, PII
-  redaction, deterministic output rules, and LLM-as-judge checks — they *flag*
+  redaction, deterministic output rules, and LLM-as-judge checks — they _flag_
   for the reviewer, they don't silently suppress.
 - **Durable by design.** Each case is one durable execution; a crash mid-case
   resumes from its event log with no email lost or double-sent.
@@ -76,15 +77,15 @@ email → ingest → agent draft (grounded, cited) → guardrails
 
 ## Tech at a glance
 
-| Concern | Choice |
-|---------|--------|
-| Agent framework | gamelan (event-sourced sessions, checks on connections) |
-| Chat model | Claude via the Anthropic API (Amazon Bedrock also supported) |
-| Embeddings | Amazon Bedrock Titan + a local vector store |
-| Workflow | AWS durable-execution SDK (run locally via its testing SDK) |
-| Simulated AWS | LocalStack — S3, DynamoDB, EventBridge, SES |
-| Review UI | FastAPI + Jinja |
-| Observability | OpenTelemetry → Jaeger |
+| Concern         | Choice                                                       |
+| --------------- | ------------------------------------------------------------ |
+| Agent framework | gamelan (event-sourced sessions, checks on connections)      |
+| Chat model      | Claude via the Anthropic API (Amazon Bedrock also supported) |
+| Embeddings      | Amazon Bedrock Titan + a local vector store                  |
+| Workflow        | AWS durable-execution SDK (run locally via its testing SDK)  |
+| Simulated AWS   | LocalStack — S3, DynamoDB, EventBridge, SES                  |
+| Review UI       | FastAPI + Jinja                                              |
+| Observability   | OpenTelemetry → Jaeger                                       |
 
 ## Quick start
 
