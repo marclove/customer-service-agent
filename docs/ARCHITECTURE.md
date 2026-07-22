@@ -308,6 +308,28 @@ three views:
 - **History** (`/history`) — closed cases with the decision trail and what was
   actually sent, including a draft→sent diff.
 
+![The review console queue: drafts pending review, each row showing risk level, guardrail pass/fail counts, the flags that fired, turn number, and triage category.](images/review-console.png)
+
+The queue above is the reviewer's landing page: each row distills a whole
+guardrail report into an at-a-glance risk badge, a pass/fail count, and the
+named checks that fired, so a reviewer can triage the worst drafts first without
+opening them.
+
+Opening a case gives the reviewer everything needed to make the call in one view:
+
+![The case-detail view for a refund inquiry: the customer's email, the drafted reply with inline citation markers, a citations panel with one tool source and one KB source, the full guardrail report (groundedness and tone failing, deterministic checks passing), the tool trace, and the approve/edit/reject decision form.](images/case-detail.png)
+
+Notice how the pieces from [Part 1](#part-1--the-journey-of-a-request) surface
+together here. The `[1]`/`[2]` markers in the draft resolve to a **tool**
+citation (`lookup_order:O-3002`) and a **KB** citation (`refund-policy#0`) — the
+grounding contract from
+[section 3](#grounding-is-a-data-shape-contract-end-to-end) made visible. The
+guardrail table shows every layer reporting through the same channel: the
+deterministic rules pass, `tool_firewall` and `pii_redaction` pass, while the two
+LLM judges fail and name the specific claim and phrasing at issue. Nothing is
+suppressed — the draft reaches the reviewer carrying `needs attention` and the
+evidence behind it.
+
 Presentation logic (risk level, guardrail summary, edit-distance formatting)
 lives in a pure, unit-tested `review_ui/presenters.py`, registered as Jinja
 filters — kept separate from the app so it's testable without a server.

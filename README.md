@@ -75,6 +75,29 @@ email → ingest → agent draft (grounded, cited) → guardrails
 - **One trace per case.** End-to-end OpenTelemetry tracing spans ingest → agent
   → the human-review wait → send.
 
+## The review console
+
+Every draft lands here, never in a customer's inbox. The reviewer works a queue
+where each row surfaces the draft's risk level, how many guardrails passed or
+failed, the specific flags that fired (tone, groundedness, missing citations),
+and the triage verdict — so the riskiest drafts are obvious at a glance before
+anyone opens them.
+
+![The Aurelia Home review console: a queue of drafts pending human review, each row showing risk level, guardrail pass/fail counts, flags, and triage category.](docs/images/review-console.png)
+
+Opening a case shows the customer's email, the drafted reply, each claim traced
+to its source, the full guardrail report, and approve / edit / reject controls.
+
+![The Aurelia Home case-detail view: a refund inquiry with the customer's email, the drafted reply, its citations (one order-lookup tool source and one knowledge-base source), a guardrail report where groundedness and tone are flagged while the deterministic checks pass, the tool trace, and the approve/edit/reject decision form.](docs/images/case-detail.png)
+
+This is where "the agent drafts, the human decides" becomes concrete. Every claim
+in the draft links to the order lookup or knowledge-base passage behind it, and
+the guardrail report calls out the exact sentence the groundedness judge wasn't
+satisfied with — so the reviewer is correcting a specific, evidenced concern, not
+eyeballing raw model output. See the
+[architecture tour](docs/ARCHITECTURE.md#5-the-review-queue) for how the queue,
+case detail, and history views fit together.
+
 ## Tech at a glance
 
 | Concern         | Choice                                                       |
