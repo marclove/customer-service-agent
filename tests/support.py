@@ -67,3 +67,31 @@ class ScriptedLlmSource:
             response["tool_calls"] = tool_calls
 
         return ("LlmResponse", response)
+
+
+class ItemizedScriptedLlmSource:
+    """Scripted LLM double that mimics real providers' item-level event
+    stream: each dispatch yields ("LlmContent", {...}) then a terminating
+    ("LlmResponse", {...}) carrying usage — unlike ScriptedLlmSource's single
+    monolithic tuple. Use it to exercise the list-dispatch path (PII
+    redaction of LlmContent, the OTel usage-merge workaround, replay of
+    enriched logs). `script` is one assistant text per expected LlmRequest."""
+
+    def __init__(self, script: list[str], input_tokens: int = 100,
+                 output_tokens: int = 25):
+        self._script = list(script)
+        self._input_tokens = input_tokens
+        self._output_tokens = output_tokens
+
+    def interface(self) -> list[dict]:
+        return [{"request_type": "LlmRequest", "result_type": "LlmResponse"}]
+
+    async def dispatch(self, request_tag: str, request_data: dict, stream=None):
+        text = self._script.pop(0)
+        yield ("LlmContent", {"content": {"type": "text", "text": text}})
+        yield ("LlmResponse", {
+            "role": "assistant", "parts": [], "tool_calls": [],
+            "input_tokens": self._input_tokens,
+            "output_tokens": self._output_tokens,
+            "stop_reason": "end_turn",
+        })

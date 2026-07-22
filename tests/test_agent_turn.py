@@ -4,7 +4,7 @@ from csagent.agent.session import run_agent_turn
 from csagent.deps import Deps
 from csagent.models import Case, GuardrailCheckResult, TriageAnnotation
 from csagent.retrieval.store import RetrievedChunk
-from tests.support import ScriptedLlmSource, text_part, tool_call_part
+from tests.support import ItemizedScriptedLlmSource, ScriptedLlmSource, text_part, tool_call_part
 
 pytestmark = pytest.mark.localstack
 
@@ -162,3 +162,24 @@ async def test_escalation_result_still_carries_usage_dict(deps):
                                   triage_fn=triage_stub("injection"))
     assert result.outcome == "escalate"
     assert result.usage == {}   # stubbed triage makes no LLM call
+
+
+async def test_enriched_event_log_replays(deps):
+    # Turn 1 writes a log whose LlmContent event carries the merged token
+    # keys; turn 2 resumes by replaying that log — must not raise, and the
+    # itemized (list-dispatch) path must still produce draft + usage.
+    case = make_case()
+    deps.cases.put(case)
+    llm = ItemizedScriptedLlmSource(
+        ["Hello Dana, your order is on track to arrive soon.",
+         "Here is an updated note on your order for you, Dana."],
+        input_tokens=100, output_tokens=25)
+    first = await run_agent_turn(case, "hello", deps, llm_source=llm,
+                                 judge_fn=fake_judge, triage_fn=triage_stub("legit"))
+    assert "Hello Dana" in first.draft_body
+    assert first.usage["agent"].input_tokens == 100
+    case = deps.cases.get(case.case_id)          # turn_count incremented
+    second = await run_agent_turn(case, "please revise", deps, llm_source=llm,
+                                  judge_fn=fake_judge, triage_fn=triage_stub("legit"))
+    assert "updated note" in second.draft_body
+    assert second.usage["agent"].output_tokens == 25

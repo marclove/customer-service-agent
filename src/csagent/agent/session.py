@@ -222,6 +222,20 @@ def make_dispatch(router: Router, tools):
                         "content": redacted_blocks[0] if isinstance(content, dict) else redacted_blocks,
                     }
             out.append((tag, result))
+
+        # gamelan 0.0.10 workaround: run_turn hands TurnHooks (incl. the OTel
+        # hook) only the FIRST event of a list dispatch, but providers put
+        # usage on the LAST (LlmResponse). Copy the counts forward so LLM
+        # spans get gen_ai.usage.* attributes. Delete when upstream passes
+        # hooks the full result list. The extra keys ride into the event log;
+        # replay ignores them (see test_enriched_event_log_replays).
+        if request_type == "LlmRequest" and len(out) > 1:
+            final_tag, final_data = out[-1]
+            first_tag, first_data = out[0]
+            if final_tag == "LlmResponse":
+                out[0] = (first_tag, {**first_data,
+                                      "input_tokens": final_data.get("input_tokens", 0),
+                                      "output_tokens": final_data.get("output_tokens", 0)})
         return out
 
     dispatch.redactions = []
