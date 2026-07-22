@@ -36,8 +36,11 @@ class ScriptedLlmSource:
     gamelan stdlib "messages" transducer contract — Task 4 Step 2).
     """
 
-    def __init__(self, script: list[list[dict]]):
+    def __init__(self, script: list[list[dict]], input_tokens: int = 0,
+                 output_tokens: int = 0):
         self._script = list(script)
+        self._input_tokens = input_tokens
+        self._output_tokens = output_tokens
         self.requests: list[dict] = []  # captured for assertions
 
     def interface(self) -> list[dict]:
@@ -57,8 +60,8 @@ class ScriptedLlmSource:
         response: dict = {
             "role": "assistant",
             "parts": text_parts,
-            "input_tokens": 0,
-            "output_tokens": 0,
+            "input_tokens": self._input_tokens,
+            "output_tokens": self._output_tokens,
         }
         if tool_calls:
             response["tool_calls"] = tool_calls
