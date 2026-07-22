@@ -70,6 +70,7 @@ async def main() -> int:
     totals = aggregate_usage(results)
     if totals:
         lines += ["", "## Token Usage", "",
+                  "*Initial agent turns only — redraft turns from post_decisions are not included.*", "",
                   "| Component | Input | Output | Total |", "|---|---|---|---|"]
         for comp, t in sorted(totals.items()):
             lines.append(f"| {comp} | {t['input_tokens']} | {t['output_tokens']} "
