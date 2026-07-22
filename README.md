@@ -15,10 +15,10 @@
 >   case (crash-safe; no email lost or double-sent), grounded drafts with
 >   traceable citations, and a single OpenTelemetry trace per case from ingest
 >   through the human-review wait to send.
-> - **Applied AI, done safely** — defense-in-depth guardrails (triage, a
->   tool-level injection firewall, PII redaction, deterministic rules, and
->   LLM-as-judge) plus a gold-set eval harness — targeting hallucination and
->   misuse directly rather than hoping the model behaves.
+> - **Applied AI, done safely** — defense-in-depth guardrails (triage, a fixed
+>   set of tools locked to the current customer, PII redaction, deterministic
+>   rules, and LLM-as-judge) plus a gold-set eval harness — targeting
+>   hallucination and misuse directly rather than hoping the model behaves.
 > - **Cloud-native, event-driven AWS architecture** — S3 + EventBridge ingestion,
 >   DynamoDB, SES, and an AWS durable-execution workflow, each mapped to a named
 >   production counterpart and developed locally against LocalStack.
@@ -63,9 +63,9 @@ email → ingest → agent draft (grounded, cited) → guardrails
 
 - **Every claim is grounded.** Drafts cite the knowledge-base passage or order
   lookup behind each statement; hallucinated citations are dropped and flagged.
-- **Layered guardrails.** Triage, a tool-level injection firewall, PII
-  redaction, deterministic output rules, and LLM-as-judge checks — they _flag_
-  for the reviewer, they don't silently suppress.
+- **Layered guardrails.** Triage, a fixed set of tools locked to the current
+  customer, PII redaction, deterministic output rules, and LLM-as-judge
+  checks — they _flag_ for the reviewer, they don't silently suppress.
 - **Durable by design.** Each case is one durable execution; a crash mid-case
   resumes from its event log with no email lost or double-sent.
 - **Human-in-the-loop console.** A FastAPI review UI showing each draft's
